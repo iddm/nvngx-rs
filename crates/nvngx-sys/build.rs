@@ -1,10 +1,66 @@
+//! Link NVIDIA's precompiled NGX SDK. No native source is compiled here.
 use std::{
     env,
     path::{Path, PathBuf},
 };
 
-const SOURCE_FILE_PATH: &str = "src/bindings.cpp";
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
 
+    #[cfg(feature = "generate-bindings")]
+    generate_bindings();
+    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    assert_eq!(
+        target_arch, "x86_64",
+        "No libraries available for architecture `{target_arch}`"
+    );
+
+    // Tell cargo to tell rustc to link to the libraries.
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    let dlss_library_path = Path::new(match target_os.as_str() {
+        "windows" => "DLSS/lib/Windows_x86_64",
+        "linux" => "DLSS/lib/Linux_x86_64",
+        x => panic!("No libraries available for OS `{x}`"),
+    });
+
+    // Make the path relative to the crate source, where the DLSS submodule exists
+    let dlss_library_path =
+        PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join(dlss_library_path);
+
+    println!("cargo:rerun-if-changed={}", dlss_library_path.display());
+
+    // Link the precompiled SDK and its platform runtime dependencies.
+    match target_os.as_str() {
+        "windows" => {
+            // TODO: Only one architecture is included (and for vs201x)
+            let link_library_path = dlss_library_path.join("x64");
+            let windows_mt_suffix = windows_mt_suffix();
+            println!("cargo:rustc-link-lib=static=nvsdk_ngx{windows_mt_suffix}");
+            println!("cargo:rustc-link-search={}", link_library_path.display());
+            // Link Windows system libraries required by nvsdk_ngx
+            println!("cargo:rustc-link-lib=advapi32");
+            println!("cargo:rustc-link-lib=user32");
+        }
+        "linux" => {
+            // On Linux there is only one link-library
+            println!("cargo:rustc-link-lib=static=nvsdk_ngx");
+            println!("cargo:rustc-link-lib=stdc++");
+            println!("cargo:rustc-link-search={}", dlss_library_path.display());
+        }
+        x => todo!("No libraries for {x}"),
+    }
+}
+
+fn windows_mt_suffix() -> &'static str {
+    let target_features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap();
+    if target_features.contains("crt-static") {
+        "_s"
+    } else {
+        "_d"
+    }
+}
+
+#[cfg(feature = "generate-bindings")]
 fn vulkan_sdk_include_directory() -> Option<PathBuf> {
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
     let is_windows = target_os.as_str() == "windows";
@@ -28,90 +84,44 @@ fn vulkan_sdk_include_directory() -> Option<PathBuf> {
     }
 }
 
-fn compile_helpers() {
-    let mut build = cc::Build::new();
-    build.file(SOURCE_FILE_PATH);
-    if let Some(inc) = vulkan_sdk_include_directory() {
-        build.include(inc);
-    }
-    build.cpp(true);
-    // MSVC doesn't have this warning, apparently, but GCC and Clang do.
-    if env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() != "windows" {
-        build.flag("-Wno-missing-field-initializers");
-    }
-    build.compile("ngx_helpers");
-}
-
-fn main() {
-    compile_helpers();
-
-    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
-    assert_eq!(
-        target_arch, "x86_64",
-        "No libraries available for architecture `{target_arch}`"
-    );
-
-    // Tell cargo to tell rustc to link to the libraries.
-    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
-    let dlss_library_path = Path::new(match target_os.as_str() {
-        "windows" => "DLSS/lib/Windows_x86_64",
-        "linux" => "DLSS/lib/Linux_x86_64",
-        x => panic!("No libraries available for OS `{x}`"),
-    });
-
-    // Make the path relative to the crate source, where the DLSS submodule exists
-    let dlss_library_path =
-        PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join(dlss_library_path);
-
-    // First link our Rust project against the right version of nvsdk_ngx
-    match target_os.as_str() {
-        "windows" => {
-            // TODO: Only one architecture is included (and for vs201x)
-            let link_library_path = dlss_library_path.join("x64");
-            let windows_mt_suffix = windows_mt_suffix();
-            // TODO select debug and/or _iterator0/1 when /MTd or /MDd are set.
-            let dbg_suffix = if true { "" } else { "_dbg" };
-            println!("cargo:rustc-link-lib=nvsdk_ngx{windows_mt_suffix}{dbg_suffix}");
-            println!("cargo:rustc-link-search={}", link_library_path.display());
-            // Link Windows system libraries required by nvsdk_ngx
-            println!("cargo:rustc-link-lib=advapi32");
-            println!("cargo:rustc-link-lib=user32");
-        }
-        "linux" => {
-            // On Linux there is only one link-library
-            println!("cargo:rustc-link-lib=nvsdk_ngx");
-            println!("cargo:rustc-link-lib=stdc++");
-            println!("cargo:rustc-link-search={}", dlss_library_path.display());
-        }
-        x => todo!("No libraries for {x}"),
-    }
-
-    #[cfg(feature = "generate-bindings")]
-    generate_bindings();
-}
-
 #[cfg(feature = "generate-bindings")]
 fn generate_bindings() {
     use std::env;
-    const HEADER_FILE_PATH: &str = "src/bindings.h";
+    // The only native parser is opt-in bindgen; no wrapper source is compiled.
+    const HEADERS: &str = "
+        #include <vulkan/vulkan.h>
+        #include <nvsdk_ngx_vk.h>
+        #include <nvsdk_ngx_helpers.h>
+        #include <nvsdk_ngx_helpers_vk.h>
+        #include <nvsdk_ngx_helpers_dlssd_vk.h>
+        #include <nvsdk_ngx_helpers_dlssg_vk.h>
+    ";
 
-    // Tell cargo to invalidate the built crate whenever the wrapper changes
-    println!("cargo:rerun-if-changed={HEADER_FILE_PATH}");
+    println!("cargo:rerun-if-env-changed=VULKAN_SDK");
 
-    let msrv = bindgen::RustTarget::stable(71, 0).unwrap();
+    let msrv = bindgen::RustTarget::stable(89, 0).unwrap();
 
     // The bindgen::Builder is the main entry point
     // to bindgen, and lets you build up options for
     // the resulting bindings.
     let mut bindings = bindgen::Builder::default()
         .rust_target(msrv)
+        .rust_edition(bindgen::RustEdition::Edition2024)
+        .wrap_unsafe_ops(true)
+        // Format in-process so generation (and the ABI substitutions below)
+        // cannot change when rustfmt is missing or a different version is used.
+        .formatter(bindgen::Formatter::Prettyplease)
         .clang_arg("-x")
         .clang_arg("c++")
         .clang_arg("-std=c++17")
         .clang_arg("-Wno-missing-field-initializers")
         // The input header we would like to generate
         // bindings for.
-        .header(HEADER_FILE_PATH)
+        .header_contents("ngx.h", HEADERS)
+        .clang_arg(format!(
+            "-I{}/DLSS/include",
+            env::var("CARGO_MANIFEST_DIR").unwrap()
+        ))
         // Tell cargo to invalidate the built crate whenever any of the
         // included header files changed.
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
@@ -119,8 +129,6 @@ fn generate_bindings() {
         .allowlist_item(r"(PFN_)?NVSDK_NGX_\w+")
         // Single exception for a function that doesn't adhere to the naming standard:
         .allowlist_function("GetNGXResultAsString")
-        // Exportable symbols defined by our `bindings.cpp/h`, wrapping `static inline` helpers
-        .allowlist_function(r"HELPERS_NGX_\w+")
         // Disallow DirectX and CUDA APIs, for which we do not yet provide/implement bindings
         .blocklist_item(r"\w+D3[Dd]1[12]\w+")
         .blocklist_type("PFN_NVSDK_NGX_ResourceReleaseCallback")
@@ -150,22 +158,36 @@ fn generate_bindings() {
         bindings = bindings.clang_arg(format!("-I{}", inc.display()))
     }
 
-    // Write the bindings to the $OUT_DIR/bindings.rs file.
+    // Keep checked-in declarations portable across the supported platforms.
     let out_path = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("src");
-    bindings
-        // Finish the builder and generate the bindings.
+    let mut generated = bindings
         .generate()
-        // Unwrap the Result and panic on failure.
         .expect("Unable to generate bindings")
-        .write_to_file(out_path.join("bindings.rs"))
-        .expect("Couldn't write bindings!");
-}
-
-fn windows_mt_suffix() -> &'static str {
-    let target_features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap();
-    if target_features.contains("crt-static") {
-        "_s"
-    } else {
-        "_d"
+        .to_string();
+    // bindgen resolves C++ wchar_t to the generator host's integer type. NGX
+    // paths and diagnostic strings use the target platform's wide characters.
+    for (prefix, expected_count) in [
+        ("pub Path: *const *const ", 1),
+        // The discovery-info field and both Vulkan initialization functions.
+        ("ApplicationDataPath: *const ", 3),
+        (
+            "pub fn GetNGXResultAsString(InNGXResult: NVSDK_NGX_Result) -> *const ",
+            1,
+        ),
+    ] {
+        let linux = format!("{prefix}u32");
+        let windows = format!("{prefix}u16");
+        // Fail before overwriting bindings if an SDK or formatter change makes
+        // these declarations unrecognizable. Never silently emit the host ABI.
+        assert_eq!(
+            generated.matches(&linux).count() + generated.matches(&windows).count(),
+            expected_count,
+            "Unexpected NGX wide-string declarations matching {prefix:?}"
+        );
+        let portable = format!("{prefix}wchar_t");
+        generated = generated
+            .replace(&linux, &portable)
+            .replace(&windows, &portable);
     }
+    std::fs::write(out_path.join("bindings.rs"), generated).expect("Couldn't write bindings!");
 }

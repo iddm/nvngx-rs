@@ -195,13 +195,17 @@ fn main() {
         target_width,
         target_height,
         output_format,
-        vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::STORAGE,
+        vk::ImageUsageFlags::TRANSFER_SRC
+            | vk::ImageUsageFlags::TRANSFER_DST
+            | vk::ImageUsageFlags::STORAGE,
     );
 
     // ===== Compute pipeline for the scene shader =====
     let shader_bytes: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/scene.spv"));
     let shader_words: Vec<u32> = shader_bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect();
     let shader_module_ci = vk::ShaderModuleCreateInfo::default().code(&shader_words);
@@ -248,22 +252,14 @@ fn main() {
     let pool_ci = vk::DescriptorPoolCreateInfo::default()
         .max_sets(1)
         .pool_sizes(&pool_sizes);
-    let descriptor_pool = unsafe {
-        vk_mini_init
-            .device
-            .create_descriptor_pool(&pool_ci, None)
-    }
-    .expect("create descriptor pool");
+    let descriptor_pool = unsafe { vk_mini_init.device.create_descriptor_pool(&pool_ci, None) }
+        .expect("create descriptor pool");
 
     let alloc_info = vk::DescriptorSetAllocateInfo::default()
         .descriptor_pool(descriptor_pool)
         .set_layouts(std::slice::from_ref(&dsl));
-    let descriptor_set = unsafe {
-        vk_mini_init
-            .device
-            .allocate_descriptor_sets(&alloc_info)
-    }
-    .expect("alloc descriptor set")[0];
+    let descriptor_set = unsafe { vk_mini_init.device.allocate_descriptor_sets(&alloc_info) }
+        .expect("alloc descriptor set")[0];
 
     let pl_layout_ci =
         vk::PipelineLayoutCreateInfo::default().set_layouts(std::slice::from_ref(&dsl));
@@ -446,12 +442,7 @@ fn main() {
                         std::slice::from_ref(&descriptor_set),
                         &[],
                     );
-                    dev.cmd_dispatch(
-                        cb,
-                        render_width.div_ceil(8),
-                        render_height.div_ceil(8),
-                        1,
-                    );
+                    dev.cmd_dispatch(cb, render_width.div_ceil(8), render_height.div_ceil(8), 1);
                 }
 
                 // Compute writes complete → DLSS-RR reads from same images.
@@ -590,7 +581,10 @@ fn main() {
     // (Reinhard) and clamping. This keeps the saved file useful for a
     // "see how noisy 1 spp is" visual.
     {
-        let raw: &[u8] = readback_noisy.allocation.mapped_slice().expect("readback_noisy mapped");
+        let raw: &[u8] = readback_noisy
+            .allocation
+            .mapped_slice()
+            .expect("readback_noisy mapped");
         let pixel_count = (render_width * render_height) as usize;
         let mut rgba8 = Vec::with_capacity(pixel_count * 4);
         let read_f16 = |b: [u8; 2]| half::f16::from_le_bytes(b).to_f32();
@@ -648,10 +642,10 @@ fn main() {
         vk_mini_init
             .device
             .destroy_descriptor_pool(descriptor_pool, None);
+        vk_mini_init.device.destroy_descriptor_set_layout(dsl, None);
         vk_mini_init
             .device
-            .destroy_descriptor_set_layout(dsl, None);
-        vk_mini_init.device.destroy_shader_module(shader_module, None);
+            .destroy_shader_module(shader_module, None);
     }
     allocations::destroy_buffer(&vk_mini_init.device, &mut allocator, ubo);
     allocations::destroy_buffer(&vk_mini_init.device, &mut allocator, readback_noisy);
@@ -665,4 +659,3 @@ fn main() {
     allocations::destroy_image(&vk_mini_init.device, &mut allocator, mv_img);
     allocations::destroy_image(&vk_mini_init.device, &mut allocator, out_img);
 }
-

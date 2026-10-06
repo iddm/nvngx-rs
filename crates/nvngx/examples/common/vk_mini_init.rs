@@ -1,6 +1,6 @@
 use ash::vk;
 use gpu_allocator::vulkan::Allocator;
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{CStr, CString, c_char};
 
 pub struct VkMiniInit {
     pub entry_fn: ash::Entry,

@@ -38,8 +38,8 @@ fn walk_wgsl(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn compile_wgsl(src_path: &Path, out_dir: &Path) {
-    let src = fs::read_to_string(src_path)
-        .unwrap_or_else(|e| panic!("read {}: {e}", src_path.display()));
+    let src =
+        fs::read_to_string(src_path).unwrap_or_else(|e| panic!("read {}: {e}", src_path.display()));
 
     let module = match naga::front::wgsl::parse_str(&src) {
         Ok(m) => m,
@@ -70,6 +70,5 @@ fn compile_wgsl(src_path: &Path, out_dir: &Path) {
 
     let stem = src_path.file_stem().unwrap().to_string_lossy();
     let dst = out_dir.join(format!("{stem}.spv"));
-    fs::write(&dst, &bytes)
-        .unwrap_or_else(|e| panic!("write {}: {e}", dst.display()));
+    fs::write(&dst, &bytes).unwrap_or_else(|e| panic!("write {}: {e}", dst.display()));
 }

@@ -59,12 +59,12 @@ fn main() {
     // exposure internally (no exposure texture supplied);
     // MVLowRes signals that motion vectors are at the render
     // resolution, not the upscaled target resolution.
-    let create_params =
-        nvngx::vk::RayReconstructionCreateParameters::from(optimal_settings).with_flags(
-            nvngx::sys::NVSDK_NGX_DLSS_Feature_Flags::NVSDK_NGX_DLSS_Feature_Flags_IsHDR
-                | nvngx::sys::NVSDK_NGX_DLSS_Feature_Flags::NVSDK_NGX_DLSS_Feature_Flags_AutoExposure
-                | nvngx::sys::NVSDK_NGX_DLSS_Feature_Flags::NVSDK_NGX_DLSS_Feature_Flags_MVLowRes,
-        );
+    let create_params = nvngx::vk::RayReconstructionCreateParameters::from(optimal_settings)
+        .with_flags(
+        nvngx::sys::NVSDK_NGX_DLSS_Feature_Flags::NVSDK_NGX_DLSS_Feature_Flags_IsHDR
+            | nvngx::sys::NVSDK_NGX_DLSS_Feature_Flags::NVSDK_NGX_DLSS_Feature_Flags_AutoExposure
+            | nvngx::sys::NVSDK_NGX_DLSS_Feature_Flags::NVSDK_NGX_DLSS_Feature_Flags_MVLowRes,
+    );
 
     let mut rr: nvngx_sys::Result<RayReconstructionFeature> =
         Err(nvngx::sys::Error::Other("Not initialized".to_string()));
@@ -209,12 +209,7 @@ fn main() {
             imgops::clear_color_image(dev, cb, roughness_img.image, [0.5, 0.0, 0.0, 0.0]);
             // ReSTIR hit distances (simulated)
             imgops::clear_color_image(dev, cb, diffuse_hit_dist_img.image, [10.0, 0.0, 0.0, 0.0]);
-            imgops::clear_color_image(
-                dev,
-                cb,
-                specular_hit_dist_img.image,
-                [5.0, 0.0, 0.0, 0.0],
-            );
+            imgops::clear_color_image(dev, cb, specular_hit_dist_img.image, [5.0, 0.0, 0.0, 0.0]);
 
             // Transition for shader read
             for img in [
@@ -246,22 +241,21 @@ fn main() {
 
             let subresource = imgops::default_subresource_range();
 
-            let make_desc =
-                |img: &allocations::ImageAllocation, format, w, h, writable| {
-                    nvngx::vk::VkImageResourceDescription {
-                        image_view: img.view,
-                        image: img.image,
-                        subresource_range: subresource,
-                        format,
-                        width: w,
-                        height: h,
-                        mode: if writable {
-                            nvngx::vk::VkResourceMode::Writable
-                        } else {
-                            nvngx::vk::VkResourceMode::Readable
-                        },
-                    }
-                };
+            let make_desc = |img: &allocations::ImageAllocation, format, w, h, writable| {
+                nvngx::vk::VkImageResourceDescription {
+                    image_view: img.view,
+                    image: img.image,
+                    subresource_range: subresource,
+                    format,
+                    width: w,
+                    height: h,
+                    mode: if writable {
+                        nvngx::vk::VkResourceMode::Writable
+                    } else {
+                        nvngx::vk::VkResourceMode::Readable
+                    },
+                }
+            };
 
             let eval = rr.get_evaluation_parameters_mut();
             eval.set_color_input(make_desc(

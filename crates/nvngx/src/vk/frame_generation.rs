@@ -72,8 +72,8 @@ pub struct FrameGenerationEvaluationParameters {
     pub(crate) hudless_resource: NVSDK_NGX_Resource_VK,
     /// The UI resource.
     pub(crate) ui_resource: NVSDK_NGX_Resource_VK,
-    /// Color buffer with no post-processing applied.
-    pub(crate) no_post_processing_color_resource: NVSDK_NGX_Resource_VK,
+    /// Single-channel UI opacity.
+    pub(crate) ui_alpha_resource: NVSDK_NGX_Resource_VK,
     /// Bidirectional distortion field.
     pub(crate) bidirectional_distortion_field_resource: NVSDK_NGX_Resource_VK,
     /// The output interpolated frame.
@@ -109,7 +109,7 @@ impl Default for FrameGenerationEvaluationParameters {
             motion_vectors_resource: unsafe { std::mem::zeroed() },
             hudless_resource: unsafe { std::mem::zeroed() },
             ui_resource: unsafe { std::mem::zeroed() },
-            no_post_processing_color_resource: unsafe { std::mem::zeroed() },
+            ui_alpha_resource: unsafe { std::mem::zeroed() },
             bidirectional_distortion_field_resource: unsafe { std::mem::zeroed() },
             output_interp_frame_resource: unsafe { std::mem::zeroed() },
             output_real_frame_resource: unsafe { std::mem::zeroed() },
@@ -166,18 +166,14 @@ impl FrameGenerationEvaluationParameters {
         self.eval_params.pUI = std::ptr::addr_of_mut!(self.ui_resource);
     }
 
-    /// Sets the no-post-processing color buffer (optional).
-    pub fn set_no_post_processing_color(&mut self, description: VkImageResourceDescription) {
-        self.no_post_processing_color_resource = description.into();
-        self.eval_params.pNoPostProcessingColor =
-            std::ptr::addr_of_mut!(self.no_post_processing_color_resource);
+    /// Sets the single-channel UI opacity resource (optional, values from 0 to 1).
+    pub fn set_ui_alpha(&mut self, description: VkImageResourceDescription) {
+        self.ui_alpha_resource = description.into();
+        self.eval_params.pUIAlpha = std::ptr::addr_of_mut!(self.ui_alpha_resource);
     }
 
     /// Sets the bidirectional distortion field resource (optional).
-    pub fn set_bidirectional_distortion_field(
-        &mut self,
-        description: VkImageResourceDescription,
-    ) {
+    pub fn set_bidirectional_distortion_field(&mut self, description: VkImageResourceDescription) {
         self.bidirectional_distortion_field_resource = description.into();
         self.eval_params.pBidirectionalDistortionField =
             std::ptr::addr_of_mut!(self.bidirectional_distortion_field_resource);
@@ -193,18 +189,14 @@ impl FrameGenerationEvaluationParameters {
     /// Sets the output real frame (optional).
     pub fn set_output_real_frame(&mut self, description: VkImageResourceDescription) {
         self.output_real_frame_resource = description.into();
-        self.eval_params.pOutputRealFrame =
-            std::ptr::addr_of_mut!(self.output_real_frame_resource);
+        self.eval_params.pOutputRealFrame = std::ptr::addr_of_mut!(self.output_real_frame_resource);
     }
 
     /// Sets the optional output buffer that the snippet writes to so
     /// it can ask the host to skip displaying the interpolated frame.
     /// Must be at least 4 bytes; the snippet writes `1` to the first
     /// byte if the interpolated frame should not be displayed.
-    pub fn set_output_disable_interpolation(
-        &mut self,
-        description: VkImageResourceDescription,
-    ) {
+    pub fn set_output_disable_interpolation(&mut self, description: VkImageResourceDescription) {
         self.output_disable_interpolation_resource = description.into();
         self.eval_params.pOutputDisableInterpolation =
             std::ptr::addr_of_mut!(self.output_disable_interpolation_resource);
@@ -401,11 +393,7 @@ impl FrameGenerationEvaluationParameters {
     }
 
     /// Sets the subrect for the bidirectional distortion field resource.
-    pub fn set_bidirectional_distortion_field_subrect(
-        &mut self,
-        base: [u32; 2],
-        size: [u32; 2],
-    ) {
+    pub fn set_bidirectional_distortion_field_subrect(&mut self, base: [u32; 2], size: [u32; 2]) {
         self.opt_eval_params.bidirectionalDistFieldSubrectBase = NVSDK_NGX_Coordinates {
             X: base[0],
             Y: base[1],
@@ -423,6 +411,42 @@ impl FrameGenerationEvaluationParameters {
             Y: base[1],
         };
         self.opt_eval_params.backbufferSubrectSize = NVSDK_NGX_Dimensions {
+            Width: size[0],
+            Height: size[1],
+        };
+    }
+
+    /// Sets the subrect for the UI alpha resource.
+    pub fn set_ui_alpha_subrect(&mut self, base: [u32; 2], size: [u32; 2]) {
+        self.opt_eval_params.uiAlphaSubrectBase = NVSDK_NGX_Coordinates {
+            X: base[0],
+            Y: base[1],
+        };
+        self.opt_eval_params.uiAlphaSubrectSize = NVSDK_NGX_Dimensions {
+            Width: size[0],
+            Height: size[1],
+        };
+    }
+
+    /// Sets the subrect for the interpolated output.
+    pub fn set_output_interpolated_subrect(&mut self, base: [u32; 2], size: [u32; 2]) {
+        self.opt_eval_params.outputInterpSubrectBase = NVSDK_NGX_Coordinates {
+            X: base[0],
+            Y: base[1],
+        };
+        self.opt_eval_params.outputInterpSubrectSize = NVSDK_NGX_Dimensions {
+            Width: size[0],
+            Height: size[1],
+        };
+    }
+
+    /// Sets the subrect for the real-frame output.
+    pub fn set_output_real_subrect(&mut self, base: [u32; 2], size: [u32; 2]) {
+        self.opt_eval_params.outputRealSubrectBase = NVSDK_NGX_Coordinates {
+            X: base[0],
+            Y: base[1],
+        };
+        self.opt_eval_params.outputRealSubrectSize = NVSDK_NGX_Dimensions {
             Width: size[0],
             Height: size[1],
         };
@@ -490,9 +514,10 @@ impl FrameGenerationFeature {
     /// algorithm processing (defaults to `1.0`). Lower values such as
     /// `0.1` can help with compressed input depth ranges.
     pub fn set_linearized_depth_scale(&self, scale: f32) {
-        self.feature
-            .get_parameters()
-            .set_f32(nvngx_sys::NVSDK_NGX_DLSSG_Parameter_LinearizedDepth_Scale, scale);
+        self.feature.get_parameters().set_f32(
+            nvngx_sys::NVSDK_NGX_DLSSG_Parameter_LinearizedDepth_Scale,
+            scale,
+        );
     }
 
     /// Sets the optional `LinearizedDepth_NearFarPartition` heuristic

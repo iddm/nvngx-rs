@@ -256,7 +256,13 @@ fn phase_dlss(
             };
 
             let eval = ss.get_evaluation_parameters_mut();
-            eval.set_color_input(mk_desc(&color, src_w, src_h, vk::Format::R8G8B8A8_UNORM, false));
+            eval.set_color_input(mk_desc(
+                &color,
+                src_w,
+                src_h,
+                vk::Format::R8G8B8A8_UNORM,
+                false,
+            ));
             eval.set_color_output(mk_desc(
                 &output,
                 dst_w,
@@ -498,7 +504,13 @@ fn phase_ray_reconstruction(
         vk::BufferUsageFlags::UNIFORM_BUFFER,
         gpu_allocator::MemoryLocation::CpuToGpu,
     );
-    bind_ubo_to_descriptor_set(&vk_mini_init.device, descriptor_set, 9, ubo.buffer, ubo_buffer_size);
+    bind_ubo_to_descriptor_set(
+        &vk_mini_init.device,
+        descriptor_set,
+        9,
+        ubo.buffer,
+        ubo_buffer_size,
+    );
 
     let mk_desc = |img: &allocations::ImageAllocation, format, w, h, writable| {
         nvngx::vk::VkImageResourceDescription {
@@ -797,9 +809,7 @@ fn phase_ray_reconstruction(
         vk_mini_init
             .device
             .destroy_descriptor_pool(descriptor_pool, None);
-        vk_mini_init
-            .device
-            .destroy_descriptor_set_layout(dsl, None);
+        vk_mini_init.device.destroy_descriptor_set_layout(dsl, None);
         vk_mini_init
             .device
             .destroy_shader_module(shader_module, None);
@@ -918,7 +928,13 @@ fn phase_frame_generation(
         vk::BufferUsageFlags::UNIFORM_BUFFER,
         gpu_allocator::MemoryLocation::CpuToGpu,
     );
-    bind_ubo_to_descriptor_set(&vk_mini_init.device, descriptor_set, 2, ubo.buffer, ubo_size);
+    bind_ubo_to_descriptor_set(
+        &vk_mini_init.device,
+        descriptor_set,
+        2,
+        ubo.buffer,
+        ubo_size,
+    );
 
     let mk_desc = |img: &allocations::ImageAllocation, format, writable| {
         nvngx::vk::VkImageResourceDescription {
@@ -1026,20 +1042,13 @@ fn phase_frame_generation(
                 let eval = fg.get_evaluation_parameters_mut();
                 eval.set_backbuffer(mk_desc(snapshot, vk::Format::R8G8B8A8_UNORM, false));
                 eval.set_depth(mk_desc(&depth, vk::Format::R32_SFLOAT, false));
-                eval.set_motion_vectors(
-                    mk_desc(&mv, vk::Format::R16G16_SFLOAT, false),
-                    None,
-                );
+                eval.set_motion_vectors(mk_desc(&mv, vk::Format::R16G16_SFLOAT, false), None);
                 eval.set_output_interpolated_frame(mk_desc(
                     &output_interp,
                     vk::Format::R8G8B8A8_UNORM,
                     true,
                 ));
-                eval.set_output_real_frame(mk_desc(
-                    &output_real,
-                    vk::Format::R8G8B8A8_UNORM,
-                    true,
-                ));
+                eval.set_output_real_frame(mk_desc(&output_real, vk::Format::R8G8B8A8_UNORM, true));
                 eval.set_camera_view_to_clip(&identity);
                 eval.set_clip_to_camera_view(&identity);
                 eval.set_clip_to_prev_clip(&identity);
@@ -1126,9 +1135,7 @@ fn phase_frame_generation(
         vk_mini_init
             .device
             .destroy_descriptor_pool(descriptor_pool, None);
-        vk_mini_init
-            .device
-            .destroy_descriptor_set_layout(dsl, None);
+        vk_mini_init.device.destroy_descriptor_set_layout(dsl, None);
         vk_mini_init
             .device
             .destroy_shader_module(shader_module, None);
@@ -1159,12 +1166,14 @@ fn build_compute_pipeline(
     vk::DescriptorSetLayout,
 ) {
     let words: Vec<u32> = spirv_bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect();
     let shader_ci = vk::ShaderModuleCreateInfo::default().code(&words);
-    let shader_module = unsafe { device.create_shader_module(&shader_ci, None) }
-        .expect("create shader module");
+    let shader_module =
+        unsafe { device.create_shader_module(&shader_ci, None) }.expect("create shader module");
 
     let mut bindings: Vec<vk::DescriptorSetLayoutBinding> = image_bindings
         .iter()
@@ -1184,8 +1193,7 @@ fn build_compute_pipeline(
             .stage_flags(vk::ShaderStageFlags::COMPUTE),
     );
     let dsl_ci = vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings);
-    let dsl = unsafe { device.create_descriptor_set_layout(&dsl_ci, None) }
-        .expect("create dsl");
+    let dsl = unsafe { device.create_descriptor_set_layout(&dsl_ci, None) }.expect("create dsl");
 
     let pool_sizes = [
         vk::DescriptorPoolSize::default()
@@ -1198,14 +1206,14 @@ fn build_compute_pipeline(
     let pool_ci = vk::DescriptorPoolCreateInfo::default()
         .max_sets(1)
         .pool_sizes(&pool_sizes);
-    let descriptor_pool = unsafe { device.create_descriptor_pool(&pool_ci, None) }
-        .expect("create pool");
+    let descriptor_pool =
+        unsafe { device.create_descriptor_pool(&pool_ci, None) }.expect("create pool");
 
     let alloc_info = vk::DescriptorSetAllocateInfo::default()
         .descriptor_pool(descriptor_pool)
         .set_layouts(std::slice::from_ref(&dsl));
-    let descriptor_set = unsafe { device.allocate_descriptor_sets(&alloc_info) }
-        .expect("alloc set")[0];
+    let descriptor_set =
+        unsafe { device.allocate_descriptor_sets(&alloc_info) }.expect("alloc set")[0];
 
     let image_infos: Vec<vk::DescriptorImageInfo> = image_bindings
         .iter()

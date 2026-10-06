@@ -5,8 +5,8 @@
 //! `nvsdk_ngx_defs_dlssd.h` for the canonical API description.
 
 use nvngx_sys::{
-    NVSDK_NGX_DLSSD_Create_Params, NVSDK_NGX_DLSS_Denoise_Mode, NVSDK_NGX_DLSS_Depth_Type,
-    NVSDK_NGX_DLSS_Roughness_Mode, NVSDK_NGX_ToneMapperType, NVSDK_NGX_VK_DLSSD_Eval_Params,
+    NVSDK_NGX_DLSS_Denoise_Mode, NVSDK_NGX_DLSS_Depth_Type, NVSDK_NGX_DLSS_Roughness_Mode,
+    NVSDK_NGX_DLSSD_Create_Params, NVSDK_NGX_ToneMapperType, NVSDK_NGX_VK_DLSSD_Eval_Params,
 };
 
 use super::*;
@@ -208,15 +208,13 @@ impl RayReconstructionEvaluationParameters {
     /// Sets the diffuse albedo.
     pub fn set_diffuse_albedo(&mut self, description: VkImageResourceDescription) {
         self.diffuse_albedo_resource = description.into();
-        self.parameters.pInDiffuseAlbedo =
-            std::ptr::addr_of_mut!(self.diffuse_albedo_resource);
+        self.parameters.pInDiffuseAlbedo = std::ptr::addr_of_mut!(self.diffuse_albedo_resource);
     }
 
     /// Sets the specular albedo.
     pub fn set_specular_albedo(&mut self, description: VkImageResourceDescription) {
         self.specular_albedo_resource = description.into();
-        self.parameters.pInSpecularAlbedo =
-            std::ptr::addr_of_mut!(self.specular_albedo_resource);
+        self.parameters.pInSpecularAlbedo = std::ptr::addr_of_mut!(self.specular_albedo_resource);
     }
 
     /// Sets the normals.
@@ -240,8 +238,7 @@ impl RayReconstructionEvaluationParameters {
     /// Sets the output alpha channel.
     pub fn set_output_alpha(&mut self, description: VkImageResourceDescription) {
         self.output_alpha_resource = description.into();
-        self.parameters.pInOutputAlpha =
-            std::ptr::addr_of_mut!(self.output_alpha_resource);
+        self.parameters.pInOutputAlpha = std::ptr::addr_of_mut!(self.output_alpha_resource);
     }
 
     /// Sets the transparency mask.
@@ -254,8 +251,7 @@ impl RayReconstructionEvaluationParameters {
     /// Sets the exposure texture.
     pub fn set_exposure_texture(&mut self, description: VkImageResourceDescription) {
         self.exposure_texture_resource = description.into();
-        self.parameters.pInExposureTexture =
-            std::ptr::addr_of_mut!(self.exposure_texture_resource);
+        self.parameters.pInExposureTexture = std::ptr::addr_of_mut!(self.exposure_texture_resource);
     }
 
     /// Sets the diffuse hit distance.
@@ -290,8 +286,7 @@ impl RayReconstructionEvaluationParameters {
     /// Sets the particle-mask resource.
     pub fn set_is_particle_mask(&mut self, description: VkImageResourceDescription) {
         self.is_particle_mask_resource = description.into();
-        self.parameters.pInIsParticleMask =
-            std::ptr::addr_of_mut!(self.is_particle_mask_resource);
+        self.parameters.pInIsParticleMask = std::ptr::addr_of_mut!(self.is_particle_mask_resource);
     }
 
     /// Sets the animated-texture mask resource.
@@ -304,8 +299,7 @@ impl RayReconstructionEvaluationParameters {
     /// Sets the high-resolution depth resource.
     pub fn set_depth_high_res(&mut self, description: VkImageResourceDescription) {
         self.depth_high_res_resource = description.into();
-        self.parameters.pInDepthHighRes =
-            std::ptr::addr_of_mut!(self.depth_high_res_resource);
+        self.parameters.pInDepthHighRes = std::ptr::addr_of_mut!(self.depth_high_res_resource);
     }
 
     /// Sets the view-space position resource.
@@ -325,10 +319,7 @@ impl RayReconstructionEvaluationParameters {
 
     /// Sets the motion vectors of reflected objects. (Method
     /// spelling matches the existing [`Self::set_motions_vectors`].)
-    pub fn set_motions_vectors_reflections(
-        &mut self,
-        description: VkImageResourceDescription,
-    ) {
+    pub fn set_motions_vectors_reflections(&mut self, description: VkImageResourceDescription) {
         self.motion_vectors_reflections_resource = description.into();
         self.parameters.pInMotionVectorsReflections =
             std::ptr::addr_of_mut!(self.motion_vectors_reflections_resource);

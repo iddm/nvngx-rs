@@ -111,7 +111,7 @@ impl std::fmt::Debug for FeatureParameters {
                 use std::collections::HashMap;
 
                 let mut fmt = fmt.debug_struct("FeatureParameters");
-                fmt.field("pointer_address", &self.0 .0);
+                fmt.field("pointer_address", &self.0.0);
 
                 let populate_map =
                     || -> HashMap<String, String> {
@@ -391,7 +391,9 @@ impl FeatureParameters {
                 self.get_u32(nvngx_sys::NVSDK_NGX_Parameter_SuperSampling_MinDriverVersionMajor)?;
             let minor =
                 self.get_u32(nvngx_sys::NVSDK_NGX_Parameter_SuperSampling_MinDriverVersionMinor)?;
-            return Err(nvngx_sys::Error::Other(format!("The SuperSampling feature requires a driver update. The driver version required should be higher or equal to {major}.{minor}")));
+            return Err(nvngx_sys::Error::Other(format!(
+                "The SuperSampling feature requires a driver update. The driver version required should be higher or equal to {major}.{minor}"
+            )));
         }
         match self.get_bool(nvngx_sys::NVSDK_NGX_Parameter_SuperSampling_Available) {
             Ok(true) => Ok(()),
@@ -414,7 +416,9 @@ impl FeatureParameters {
             let minor = self.get_u32(
                 nvngx_sys::NVSDK_NGX_Parameter_SuperSamplingDenoising_MinDriverVersionMinor,
             )?;
-            return Err(nvngx_sys::Error::Other(format!("The Ray Reconstruction feature requires a driver update. The driver version required should be higher or equal to {major}.{minor}")));
+            return Err(nvngx_sys::Error::Other(format!(
+                "The Ray Reconstruction feature requires a driver update. The driver version required should be higher or equal to {major}.{minor}"
+            )));
         }
         match self.get_bool(nvngx_sys::NVSDK_NGX_Parameter_SuperSamplingDenoising_Available) {
             Ok(true) => Ok(()),

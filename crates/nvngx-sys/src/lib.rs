@@ -15,13 +15,20 @@ use ash::vk::{
 
 include!("bindings.rs");
 
+/// Platform ABI type used by NGX for wide strings (UTF-16 on Windows,
+/// UTF-32 on Linux).
+#[cfg(target_os = "windows")]
+pub type wchar_t = u16;
+#[cfg(not(target_os = "windows"))]
+pub type wchar_t = u32;
+
+mod helpers;
+pub use helpers::*;
+
 pub mod error;
 pub use error::*;
 
-/// The correct way to implement [`Default`] for this type, as bindgen
-/// does not generate the proper default values for the
-/// inline-initialised members. We provide the [`Default`]
-/// implementation manually.
+/// Defaults specified by the NGX SDK, including its nonzero optional values.
 impl Default for NVSDK_NGX_DLSSG_Opt_Eval_Params {
     fn default() -> Self {
         Self {

@@ -7,7 +7,7 @@
 
 A Rust wrapper over the NVIDIA NGX library.
 
-The DLSS version used by this crate: [`3.10.5.3`](https://github.com/NVIDIA/DLSS/releases/tag/v310.5.3).
+The DLSS version used by this crate: [`310.9.1`](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.1).
 
 ## Supported features
 
@@ -20,7 +20,8 @@ The DLSS version used by this crate: [`3.10.5.3`](https://github.com/NVIDIA/DLSS
 - Vulkan (via [`ash:0.38`](https://crates.io/crates/ash/0.38.0+1.3.281) bindings).
 
 ## MSRV
-1.71
+
+Rust 1.89 for both crates and the examples. Both crates use edition 2024.
 
 ## Platform support
 
@@ -182,14 +183,28 @@ The repository ships five runnable examples under [crates/nvngx/examples/](crate
 
 ### Build prerequisites
 
-- A C++ toolchain (the helpers in `crates/nvngx-sys/src/bindings.cpp` are compiled with `cc`).
-- Vulkan headers:
-  - **Linux:** install your distro's Vulkan headers (`vulkan-headers`, `libvulkan-dev`, etc.).
-  - **Windows:** install the [Vulkan SDK](https://vulkan.lunarg.com/) and ensure the
-    `VULKAN_SDK` environment variable is set; the build script reads it.
-- The DLSS submodule must be checked out: `git submodule update --init --recursive`.
+- Rust and the target platform's linker/system libraries.
+- The DLSS submodule must be checked out for a source checkout: `git submodule update --init`.
+  Published crates include the precompiled NGX SDK libraries.
 
-The Rust side then links `libnvsdk_ngx.a` (Linux) / `nvsdk_ngx_*.lib` (Windows) automatically.
+All helper code is Rust. Normal builds need no C/C++ compiler, Clang, Vulkan
+headers, or `VULKAN_SDK`. The build script only links NVIDIA's precompiled
+`libnvsdk_ngx.a` (Linux) / `nvsdk_ngx_*.lib` (Windows). The Linux SDK still
+requires the system C++ runtime (`libstdc++`); Windows uses the MSVC runtime.
+
+#### Regenerating bindings (maintainers only)
+
+`cargo build -p nvngx-sys --features generate-bindings` runs bindgen directly
+against the SDK headers and updates `crates/nvngx-sys/src/bindings.rs`. This
+optional operation requires libclang and Vulkan headers (on Windows, set
+`VULKAN_SDK` to the Vulkan SDK installation). It parses headers but compiles no
+C/C++ sources. `--all-features` also enables this maintainer-only operation.
+The Rust helpers in `crates/nvngx-sys/src/helpers.rs` must be kept in sync with
+SDK helper changes when updating DLSS.
+
+DLSS 310.9.1 replaces the old frame-generation no-post-processing color input
+with a single-channel UI alpha input. Use `set_ui_alpha` for that new input;
+the removed `set_no_post_processing_color` API has no equivalent in this SDK.
 
 ### Runtime requirements
 

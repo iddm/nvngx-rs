@@ -5,8 +5,8 @@ use std::rc::Rc;
 use ash::vk;
 use nvngx_sys::{
     NVSDK_NGX_Coordinates, NVSDK_NGX_Dimensions, NVSDK_NGX_Feature, NVSDK_NGX_ImageViewInfo_VK,
-    NVSDK_NGX_PerfQuality_Value, NVSDK_NGX_Resource_VK, NVSDK_NGX_Resource_VK_Type,
-    NVSDK_NGX_Resource_VK__bindgen_ty_1, Result,
+    NVSDK_NGX_PerfQuality_Value, NVSDK_NGX_Resource_VK, NVSDK_NGX_Resource_VK__bindgen_ty_1,
+    NVSDK_NGX_Resource_VK_Type, Result,
 };
 
 pub mod feature;
@@ -119,14 +119,14 @@ impl System {
             std::ffi::CString::new(project_id.unwrap_or_else(uuid::Uuid::new_v4).to_string())
                 .unwrap();
         let engine_version = std::ffi::CString::new(engine_version).unwrap();
-        let application_data_path =
-            widestring::WideString::from_str(application_data_path.to_str().unwrap());
+        let application_data_path = widestring::WideCString::from_os_str(application_data_path)
+            .map_err(|_| "The application data path contains a null character.")?;
         Result::from(unsafe {
             nvngx_sys::NVSDK_NGX_VULKAN_Init_with_ProjectID(
                 project_id.as_ptr(),
                 engine_type,
                 engine_version.as_ptr(),
-                application_data_path.as_ptr().cast(),
+                application_data_path.as_ptr(),
                 instance.handle(),
                 physical_device,
                 logical_device,

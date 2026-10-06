@@ -1,32 +1,29 @@
 [package]
 name = "nvngx-sys"
 version.workspace = true
-edition = "2021"
+edition = "2024"
 authors = ["Victor Polevoy <maintainer@vpolevoy.com>"]
 description = "NVIDIA NGX raw bindings."
 readme = "README.md"
 license = "MIT"
 keywords = ["nvidia", "ngx", "DLSS", "upscaling", "supersampling"]
-rust-version = "1.70"
+rust-version = "1.89"
 repository = "https://github.com/iddm/nvngx-rs"
 
 include = [
     "/DLSS/lib/Windows_x86_64/x64/", # TODO: Skip _dbg variant?
     "/DLSS/lib/Linux_x86_64/libnvsdk_ngx.a",
-    "/DLSS/include/",
+    "/DLSS/include/", # Only needed for opt-in binding regeneration
     "/src/",
     "/build.rs",
 ]
 
-[build-dependencies]
-bindgen = { version = "0.72", optional = true }
-cc = "1"
-
 [dependencies]
-widestring = "1"
-libc = "0.2"
 ash = { version = "0.38", default-features = false }
 
+[build-dependencies]
+bindgen = { version = "0.73", optional = true }
+
 [features]
-# Update generated bindings in the build scripts
+# Maintainer-only: regenerates declarations and needs libclang + Vulkan headers.
 generate-bindings = ["dep:bindgen"]

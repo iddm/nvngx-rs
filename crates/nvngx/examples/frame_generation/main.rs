@@ -125,7 +125,9 @@ fn main() {
         canvas_w,
         canvas_h,
         vk::Format::R16G16_SFLOAT,
-        vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::STORAGE,
+        vk::ImageUsageFlags::TRANSFER_DST
+            | vk::ImageUsageFlags::SAMPLED
+            | vk::ImageUsageFlags::STORAGE,
     );
     // Constant depth — there is no real geometry. DLSS-G still needs a
     // depth resource for its disocclusion logic.
@@ -135,7 +137,9 @@ fn main() {
         canvas_w,
         canvas_h,
         vk::Format::R32_SFLOAT,
-        vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::STORAGE,
+        vk::ImageUsageFlags::TRANSFER_DST
+            | vk::ImageUsageFlags::SAMPLED
+            | vk::ImageUsageFlags::STORAGE,
     );
     // Output: interpolated frame written by DLSS-G.
     let mut output_interp = allocations::create_image_optimal(
@@ -144,7 +148,9 @@ fn main() {
         canvas_w,
         canvas_h,
         vk::Format::R8G8B8A8_UNORM,
-        vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::STORAGE,
+        vk::ImageUsageFlags::TRANSFER_SRC
+            | vk::ImageUsageFlags::TRANSFER_DST
+            | vk::ImageUsageFlags::STORAGE,
     );
     // Optional output: real frame DLSS-G may scribble debug info onto.
     let mut output_real = allocations::create_image_optimal(
@@ -153,7 +159,9 @@ fn main() {
         canvas_w,
         canvas_h,
         vk::Format::R8G8B8A8_UNORM,
-        vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::STORAGE,
+        vk::ImageUsageFlags::TRANSFER_SRC
+            | vk::ImageUsageFlags::TRANSFER_DST
+            | vk::ImageUsageFlags::STORAGE,
     );
 
     // 4) Stage the baboon pixels (RGB → RGBA conversion already done by
@@ -290,11 +298,7 @@ fn main() {
                 vk::Format::R8G8B8A8_UNORM,
                 true,
             ));
-            eval.set_output_real_frame(mk_desc(
-                &output_real,
-                vk::Format::R8G8B8A8_UNORM,
-                true,
-            ));
+            eval.set_output_real_frame(mk_desc(&output_real, vk::Format::R8G8B8A8_UNORM, true));
 
             // Identity camera. Background panning is encoded in MVs.
             let identity = [
@@ -397,20 +401,13 @@ fn main() {
             // Same resources as before; just refresh and disable reset.
             eval.set_backbuffer(mk_desc(&backbuffer, vk::Format::R8G8B8A8_UNORM, false));
             eval.set_depth(mk_desc(&depth_img, vk::Format::R32_SFLOAT, false));
-            eval.set_motion_vectors(
-                mk_desc(&mv_img, vk::Format::R16G16_SFLOAT, false),
-                None,
-            );
+            eval.set_motion_vectors(mk_desc(&mv_img, vk::Format::R16G16_SFLOAT, false), None);
             eval.set_output_interpolated_frame(mk_desc(
                 &output_interp,
                 vk::Format::R8G8B8A8_UNORM,
                 true,
             ));
-            eval.set_output_real_frame(mk_desc(
-                &output_real,
-                vk::Format::R8G8B8A8_UNORM,
-                true,
-            ));
+            eval.set_output_real_frame(mk_desc(&output_real, vk::Format::R8G8B8A8_UNORM, true));
             eval.set_reset(false);
 
             fg.evaluate(cb).expect("DLSS-G evaluate (frame 2)");

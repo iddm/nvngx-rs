@@ -1,6 +1,8 @@
 .gdb_history
 target/
 .vscode
+nvngx.log
+nvsdk_ngx.log
 
 # Sample generated image
 crates/nvngx/examples/upsample/upsampled.png
