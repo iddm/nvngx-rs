@@ -48,7 +48,8 @@ struct ResTirParams {
 #[derive(Copy, Clone)]
 struct DepthMvParams {
     canvas_size: [u32; 2],
-    _pad0: [f32; 2],
+    /// The camera's near and far planes (`common::camera::NEAR`, `FAR`).
+    near_far: [f32; 2],
     _frame_index: u32,
     current_angle: f32,
     prev_angle: f32,
@@ -986,7 +987,7 @@ fn phase_frame_generation(
 
         let params = DepthMvParams {
             canvas_size: [target_w, target_h],
-            _pad0: [0.0; 2],
+            near_far: [common::camera::NEAR, common::camera::FAR],
             _frame_index: frame_index,
             current_angle,
             prev_angle,

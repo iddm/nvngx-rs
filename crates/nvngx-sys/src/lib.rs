@@ -25,6 +25,8 @@ pub type wchar_t = u32;
 mod helpers;
 pub use helpers::*;
 
+mod resource_vk;
+
 pub mod error;
 pub use error::*;
 

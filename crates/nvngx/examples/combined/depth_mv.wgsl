@@ -9,7 +9,9 @@
 
 struct Params {
     canvas_size: vec2<u32>,
-    _pad0: vec2<f32>,
+    // The camera's near and far planes, from common::camera, so the depth
+    // matches the matrices frame generation is given.
+    near_far: vec2<f32>,
     _frame_index: u32,
     current_angle: f32,
     prev_angle: f32,
@@ -140,7 +142,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (h.hit) {
         // Hardware depth matching common::camera's positive-Z perspective matrix.
         let view_z = dot(h.pos - cam.pos, cam.fwd);
-        depth = clamp(1000.0 / (1000.0 - 0.1) * (1.0 - 0.1 / view_z), 0.0, 1.0);
+        let near = pc.near_far.x;
+        let far = pc.near_far.y;
+        depth = clamp(far / (far - near) * (1.0 - near / view_z), 0.0, 1.0);
         let cur_screen = vec2<f32>(uv.x * size_f.x, uv.y * size_f.y);
         let prev_screen = project(h.pos, cam_prev, size_f);
         mv = prev_screen - cur_screen;

@@ -388,7 +388,7 @@ fn main() {
     )
     .expect("save png");
 
-    println!("Ray Reconstruction + ReSTIR output saved.");
+    println!("Ray Reconstruction output saved (simulated secondary hit distances).");
 
     // Cleanup
     allocations::destroy_buffer(&vk_mini_init.device, &mut allocator, readback);

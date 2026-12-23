@@ -264,17 +264,13 @@ impl TryFrom<VkBufferResourceDescription> for NVSDK_NGX_Resource_VK {
     fn try_from(value: VkBufferResourceDescription) -> Result<Self> {
         let size = u32::try_from(value.size_in_bytes)
             .map_err(|_| nvngx_sys::Error::Other("NGX buffer size exceeds u32::MAX.".into()))?;
-        let mut resource = NVSDK_NGX_Resource_VK__bindgen_ty_1::default();
-        // SAFETY: The union storage is aligned and large enough for BufferInfo.
-        // Type below selects the same member for the SDK.
-        unsafe {
-            *resource.BufferInfo.as_mut() = nvngx_sys::NVSDK_NGX_BufferInfo_VK {
-                Buffer: value.buffer,
-                SizeInBytes: size,
-            };
-        }
         Ok(Self {
-            Resource: resource,
+            Resource: NVSDK_NGX_Resource_VK__bindgen_ty_1::from_buffer_info(
+                nvngx_sys::NVSDK_NGX_BufferInfo_VK {
+                    Buffer: value.buffer,
+                    SizeInBytes: size,
+                },
+            ),
             Type: NVSDK_NGX_Resource_VK_Type::NVSDK_NGX_RESOURCE_VK_TYPE_VK_BUFFER,
             ReadWrite: matches!(value.mode, VkResourceMode::Writable),
         })
@@ -300,14 +296,8 @@ impl From<VkImageResourceDescription> for NVSDK_NGX_Resource_VK {
             Height: value.height,
         };
 
-        // Cannot use a Rust `union` constructor because bindgen doesn't know
-        // our `Vk*` types anymore and wraps them in __BindgenUnionField:
-        // https://github.com/rust-lang/rust-bindgen/issues/2187#issuecomment-3048892937
-        let mut image_resource = NVSDK_NGX_Resource_VK__bindgen_ty_1::default();
-        unsafe { *image_resource.ImageViewInfo.as_mut() = image_view_info }
-
         Self {
-            Resource: image_resource,
+            Resource: NVSDK_NGX_Resource_VK__bindgen_ty_1::from_image_view_info(image_view_info),
             Type: NVSDK_NGX_Resource_VK_Type::NVSDK_NGX_RESOURCE_VK_TYPE_VK_IMAGEVIEW,
             ReadWrite: matches!(value.mode, VkResourceMode::Writable),
         }

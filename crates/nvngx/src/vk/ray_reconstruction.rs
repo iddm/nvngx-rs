@@ -679,19 +679,31 @@ impl RayReconstructionFeature {
     /// without reflection motion vectors and without both the world-to-view and
     /// view-to-clip matrices, or when NGX's evaluation fails.
     pub fn evaluate(&mut self, command_buffer: vk::CommandBuffer) -> Result {
-        self.parameters.validate_specular_inputs()?;
-        Result::from(unsafe {
-            nvngx_sys::HELPERS_NGX_VULKAN_EVALUATE_DLSSD_EXT(
-                command_buffer,
-                self.feature.handle.0,
-                self.feature.parameters.0,
-                self.parameters.get_rr_evaluation_parameters(),
-            )
+        let feature = &self.feature;
+        self.parameters.evaluate_with(|evaluation_parameters| {
+            Result::from(unsafe {
+                nvngx_sys::HELPERS_NGX_VULKAN_EVALUATE_DLSSD_EXT(
+                    command_buffer,
+                    feature.handle.0,
+                    feature.parameters.0,
+                    evaluation_parameters,
+                )
+            })
         })
     }
 }
 
 impl RayReconstructionEvaluationParameters {
+    /// Hands the SDK's evaluation parameters to `evaluate` once the inputs
+    /// are checked; a refused set never reaches it.
+    fn evaluate_with(
+        &mut self,
+        evaluate: impl FnOnce(*mut nvngx_sys::NVSDK_NGX_VK_DLSSD_Eval_Params) -> Result,
+    ) -> Result {
+        self.validate_specular_inputs()?;
+        evaluate(self.get_rr_evaluation_parameters())
+    }
+
     fn validate_specular_inputs(&self) -> Result {
         if self.specular_hit_distance_resource.is_some()
             && self.motion_vectors_reflections_resource.is_none()
@@ -708,6 +720,107 @@ impl RayReconstructionEvaluationParameters {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_input_reaches_ngx_through_its_own_pointer() {
+        let image = |width| VkImageResourceDescription {
+            width,
+            ..Default::default()
+        };
+        let mut params = RayReconstructionEvaluationParameters::new();
+        params.set_color_input(image(1));
+        params.set_color_output(image(2));
+        params.set_motions_vectors(image(3), None);
+        params.set_depth_buffer(image(4));
+        params.set_diffuse_albedo(image(5));
+        params.set_specular_albedo(image(6));
+        params.set_normals(image(7));
+        params.set_roughness(image(8));
+        params.set_alpha(image(9));
+        params.set_output_alpha(image(10));
+        params.set_transparency_mask(image(11));
+        params.set_exposure_texture(image(12));
+        params.set_diffuse_hit_distance(image(13));
+        params.set_specular_hit_distance(image(14));
+        params.set_bias_current_color_mask(image(15));
+        params.set_is_particle_mask(image(16));
+        params.set_animated_texture_mask(image(17));
+        params.set_depth_high_res(image(18));
+        params.set_position_view_space(image(19));
+        params.set_ray_tracing_hit_distance(image(20));
+        params.set_motions_vectors_reflections(image(21));
+        params.set_transparency_layer(image(22));
+        params.set_transparency_layer_opacity(image(23));
+        params.set_transparency_layer_mvecs(image(24));
+        params.set_disocclusion_mask(image(25));
+        let eval = unsafe { &*params.get_rr_evaluation_parameters() };
+        let pointers = [
+            eval.pInColor,
+            eval.pInOutput,
+            eval.pInMotionVectors,
+            eval.pInDepth,
+            eval.pInDiffuseAlbedo,
+            eval.pInSpecularAlbedo,
+            eval.pInNormals,
+            eval.pInRoughness,
+            eval.pInAlpha,
+            eval.pInOutputAlpha,
+            eval.pInTransparencyMask,
+            eval.pInExposureTexture,
+            eval.pInDiffuseHitDistance,
+            eval.pInSpecularHitDistance,
+            eval.pInBiasCurrentColorMask,
+            eval.pInIsParticleMask,
+            eval.pInAnimatedTextureMask,
+            eval.pInDepthHighRes,
+            eval.pInPositionViewSpace,
+            eval.pInRayTracingHitDistance,
+            eval.pInMotionVectorsReflections,
+            eval.pInTransparencyLayer,
+            eval.pInTransparencyLayerOpacity,
+            eval.pInTransparencyLayerMvecs,
+            eval.pInDisocclusionMask,
+        ];
+        // SAFETY: each pointer refers to its still-live owned image descriptor.
+        let widths = pointers.map(|resource| {
+            unsafe { &*resource }
+                .image_view_info()
+                .expect("an image view")
+                .Width
+        });
+        let expected: [u32; 25] = std::array::from_fn(|index| index as u32 + 1);
+        assert_eq!(widths, expected);
+    }
+
+    #[test]
+    fn specular_distances_without_matrices_never_reach_the_evaluation() {
+        let mut params = RayReconstructionEvaluationParameters::new();
+        params.set_specular_hit_distance(VkImageResourceDescription::default());
+        let mut evaluations = 0;
+        let refused = params.evaluate_with(|_| {
+            evaluations += 1;
+            Ok(())
+        });
+        assert!(refused.is_err());
+        assert_eq!(evaluations, 0);
+    }
+
+    #[test]
+    fn specular_distances_with_both_matrices_reach_the_evaluation_once() {
+        let mut params = RayReconstructionEvaluationParameters::new();
+        params.set_specular_hit_distance(VkImageResourceDescription::default());
+        params.set_world_to_view_matrix(&[[1.0; 4]; 4]);
+        params.set_view_to_clip_matrix(&[[2.0; 4]; 4]);
+        let mut evaluations = 0;
+        params
+            .evaluate_with(|evaluation_parameters| {
+                evaluations += 1;
+                assert!(!evaluation_parameters.is_null());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(evaluations, 1);
+    }
 
     #[test]
     fn moved_resources_and_owned_matrices_remain_valid() {
@@ -744,7 +857,10 @@ mod tests {
         // SAFETY: Both pointers were rebuilt from the live owner above.
         assert_eq!(unsafe { *eval.pInWorldToViewMatrix }, 1.0);
         assert_eq!(
-            unsafe { (*eval.pInColor).Resource.ImageViewInfo.as_ref().Width },
+            unsafe { &*eval.pInColor }
+                .image_view_info()
+                .expect("an image view")
+                .Width,
             1280
         );
         assert!(eval.pInMotionVectorsReflections.is_null());

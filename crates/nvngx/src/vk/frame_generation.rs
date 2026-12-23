@@ -532,9 +532,30 @@ impl FrameGenerationEvaluationParameters {
 }
 
 /// Tracks completed CPU recording calls, not GPU completion or presentation.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct MultiFrameSequence {
     pending: Option<PendingFrame>,
+    /// The device's maximum count, read once when the feature is created.
+    maximum: u32,
+}
+
+/// One evaluation's place in a multi-frame sequence, as the caller set it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MultiFrameRequest {
+    count: u32,
+    index: u32,
+    reset: bool,
+}
+
+impl MultiFrameRequest {
+    /// The count, index and reset the caller set on the evaluation options.
+    fn of(options: &NVSDK_NGX_DLSSG_Opt_Eval_Params) -> Self {
+        Self {
+            count: options.multiFrameCount,
+            index: options.multiFrameIndex,
+            reset: options.reset,
+        }
+    }
 }
 
 /// The next frame an unfinished multi-frame sequence expects.
@@ -545,7 +566,30 @@ struct PendingFrame {
 }
 
 impl MultiFrameSequence {
-    fn validate(&self, count: u32, index: u32, max: u32, reset: bool) -> Result {
+    const fn new(maximum: u32) -> Self {
+        Self {
+            pending: None,
+            maximum,
+        }
+    }
+
+    /// Records one evaluation: `evaluate` runs only for a request that fits
+    /// the sequence, and the sequence advances only when it succeeds.
+    fn record(&mut self, request: MultiFrameRequest, evaluate: impl FnOnce() -> Result) -> Result {
+        self.validate(request)?;
+        // A failed SDK call must not advance the sequence.
+        evaluate()?;
+        self.complete(request);
+        Ok(())
+    }
+
+    fn validate(&self, request: MultiFrameRequest) -> Result {
+        let MultiFrameRequest {
+            count,
+            index,
+            reset,
+        } = request;
+        let max = self.maximum;
         if count == 0 || count > max || !(1..=count).contains(&index) {
             return Err(nvngx_sys::Error::Other(format!(
                 "Invalid FG sequence: count={count}, index={index}, device maximum={max}."
@@ -568,7 +612,8 @@ impl MultiFrameSequence {
         Ok(())
     }
 
-    fn complete(&mut self, count: u32, index: u32) {
+    fn complete(&mut self, request: MultiFrameRequest) {
+        let MultiFrameRequest { count, index, .. } = request;
         self.pending = (index < count).then_some(PendingFrame {
             count,
             next_index: index + 1,
@@ -594,7 +639,6 @@ pub struct FrameGenerationFeature {
     feature: Feature,
     parameters: FrameGenerationEvaluationParameters,
     sequence: MultiFrameSequence,
-    multi_frame_count_max: u32,
 }
 
 impl FrameGenerationFeature {
@@ -606,12 +650,11 @@ impl FrameGenerationFeature {
             ));
         }
 
-        let multi_frame_count_max = Self::query_multi_frame_count_max(&feature);
+        let sequence = MultiFrameSequence::new(Self::query_multi_frame_count_max(&feature));
         Ok(Self {
             feature,
             parameters: FrameGenerationEvaluationParameters::new(),
-            sequence: MultiFrameSequence::default(),
-            multi_frame_count_max,
+            sequence,
         })
     }
 
@@ -690,7 +733,7 @@ impl FrameGenerationFeature {
     /// the feature was created. Returns `1` (2x only) when the device
     /// advertises 0, 1 or nothing.
     pub fn multi_frame_count_max(&self) -> u32 {
-        self.multi_frame_count_max
+        self.sequence.maximum
     }
 
     /// Records one generated frame. For Mx output, call M-1 times with consecutive
@@ -706,28 +749,25 @@ impl FrameGenerationFeature {
     /// may start a new sequence), or when NGX's evaluation fails; a failed
     /// evaluation does not advance the sequence.
     pub fn evaluate(&mut self, command_buffer: vk::CommandBuffer) -> Result {
-        let count = self.parameters.opt_eval_params.multiFrameCount;
-        let index = self.parameters.opt_eval_params.multiFrameIndex;
-        self.sequence.validate(
-            count,
-            index,
-            self.multi_frame_count_max(),
-            self.parameters.opt_eval_params.reset,
-        )?;
-        let eval = self.parameters.get_eval_params();
-        let opt = std::ptr::addr_of_mut!(self.parameters.opt_eval_params);
-        Result::from(unsafe {
-            nvngx_sys::HELPERS_NGX_VULKAN_EVALUATE_DLSSG(
-                command_buffer,
-                self.feature.handle.0,
-                self.feature.parameters.0,
-                eval,
-                opt,
-            )
-        })?;
-        // A failed SDK call must not advance the sequence.
-        self.sequence.complete(count, index);
-        Ok(())
+        let Self {
+            feature,
+            parameters,
+            sequence,
+        } = self;
+        let request = MultiFrameRequest::of(&parameters.opt_eval_params);
+        sequence.record(request, || {
+            let eval = parameters.get_eval_params();
+            let opt = std::ptr::addr_of_mut!(parameters.opt_eval_params);
+            Result::from(unsafe {
+                nvngx_sys::HELPERS_NGX_VULKAN_EVALUATE_DLSSG(
+                    command_buffer,
+                    feature.handle.0,
+                    feature.parameters.0,
+                    eval,
+                    opt,
+                )
+            })
+        })
     }
 }
 
@@ -741,6 +781,82 @@ mod tests {
         assert_eq!(multi_frame_count_max_from(Some(0)), 1);
         assert_eq!(multi_frame_count_max_from(Some(1)), 1);
         assert_eq!(multi_frame_count_max_from(Some(3)), 3);
+    }
+
+    #[test]
+    fn every_input_and_output_reaches_ngx_through_its_own_pointer() {
+        let image = |width| VkImageResourceDescription {
+            width,
+            ..Default::default()
+        };
+        let mut params = FrameGenerationEvaluationParameters::new();
+        params.set_backbuffer(image(1));
+        params.set_depth(image(2));
+        params.set_motion_vectors(image(3), None);
+        params.set_hudless(image(4));
+        params.set_ui(image(5));
+        params.set_ui_alpha(image(6));
+        params.set_bidirectional_distortion_field(image(7));
+        params.set_output_interpolated_frame(image(8));
+        params.set_output_real_frame(image(9));
+        params
+            .set_output_disable_interpolation(VkBufferResourceDescription {
+                size_in_bytes: 4,
+                mode: VkResourceMode::Writable,
+                ..Default::default()
+            })
+            .unwrap();
+        let eval = unsafe { &*params.get_eval_params() };
+        let own = |resource: &Option<NVSDK_NGX_Resource_VK>| {
+            std::ptr::from_ref(resource.as_ref().unwrap())
+        };
+        assert_eq!(
+            eval.pBackbuffer.cast_const(),
+            own(&params.backbuffer_resource)
+        );
+        assert_eq!(eval.pDepth.cast_const(), own(&params.depth_resource));
+        assert_eq!(
+            eval.pMVecs.cast_const(),
+            own(&params.motion_vectors_resource)
+        );
+        assert_eq!(eval.pHudless.cast_const(), own(&params.hudless_resource));
+        assert_eq!(eval.pUI.cast_const(), own(&params.ui_resource));
+        assert_eq!(eval.pUIAlpha.cast_const(), own(&params.ui_alpha_resource));
+        assert_eq!(
+            eval.pBidirectionalDistortionField.cast_const(),
+            own(&params.bidirectional_distortion_field_resource)
+        );
+        assert_eq!(
+            eval.pOutputInterpFrame.cast_const(),
+            own(&params.output_interp_frame_resource)
+        );
+        assert_eq!(
+            eval.pOutputRealFrame.cast_const(),
+            own(&params.output_real_frame_resource)
+        );
+        assert_eq!(
+            eval.pOutputDisableInterpolation.cast_const(),
+            own(&params.output_disable_interpolation_resource)
+        );
+        // SAFETY: each pointer refers to its still-live owned image descriptor.
+        let widths = [
+            eval.pBackbuffer,
+            eval.pDepth,
+            eval.pMVecs,
+            eval.pHudless,
+            eval.pUI,
+            eval.pUIAlpha,
+            eval.pBidirectionalDistortionField,
+            eval.pOutputInterpFrame,
+            eval.pOutputRealFrame,
+        ]
+        .map(|resource| {
+            unsafe { &*resource }
+                .image_view_info()
+                .expect("an image view")
+                .Width
+        });
+        assert_eq!(widths, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
     }
 
     #[test]
@@ -770,9 +886,29 @@ mod tests {
         assert!(eval.pOutputDisableInterpolation.is_null());
         // SAFETY: The refreshed pointer refers to this still-live owned image descriptor.
         assert_eq!(
-            unsafe { (*eval.pBackbuffer).Resource.ImageViewInfo.as_ref().Width },
+            unsafe { &*eval.pBackbuffer }
+                .image_view_info()
+                .expect("an image view")
+                .Width,
             1920
         );
+    }
+
+    #[test]
+    fn a_buffer_converts_with_its_handle_size_and_access() {
+        use ash::vk::Handle;
+        let buffer = |mode| VkBufferResourceDescription {
+            buffer: vk::Buffer::from_raw(0x1234),
+            size_in_bytes: 4,
+            mode,
+        };
+        let writable = NVSDK_NGX_Resource_VK::try_from(buffer(VkResourceMode::Writable)).unwrap();
+        let info = writable.buffer_info().expect("a buffer");
+        assert_eq!(info.Buffer.as_raw(), 0x1234);
+        assert_eq!(info.SizeInBytes, 4);
+        assert!(writable.ReadWrite);
+        let readable = NVSDK_NGX_Resource_VK::try_from(buffer(VkResourceMode::Readable)).unwrap();
+        assert!(!readable.ReadWrite);
     }
 
     #[test]
@@ -792,10 +928,7 @@ mod tests {
             NVSDK_NGX_Resource_VK_Type::NVSDK_NGX_RESOURCE_VK_TYPE_VK_BUFFER
         );
         assert!(resource.ReadWrite);
-        assert_eq!(
-            unsafe { resource.Resource.BufferInfo.as_ref().SizeInBytes },
-            4
-        );
+        assert_eq!(resource.buffer_info().expect("a buffer").SizeInBytes, 4);
         buffer.size_in_bytes = 3;
         assert!(params.set_output_disable_interpolation(buffer).is_err());
         buffer.size_in_bytes = 4;
@@ -831,28 +964,87 @@ mod tests {
         }
     }
 
+    const fn request(count: u32, index: u32, reset: bool) -> MultiFrameRequest {
+        MultiFrameRequest {
+            count,
+            index,
+            reset,
+        }
+    }
+
     #[test]
     fn multi_frame_sequence_enforces_order_limits_and_reset() {
-        let mut sequence = MultiFrameSequence::default();
-        assert!(sequence.validate(0, 1, 3, false).is_err());
-        assert!(sequence.validate(4, 1, 3, false).is_err());
-        assert!(sequence.validate(3, 2, 3, false).is_err());
-        sequence.validate(3, 1, 3, false).unwrap();
-        sequence.complete(3, 1);
-        assert!(sequence.validate(3, 1, 3, false).is_err());
-        assert!(sequence.validate(3, 3, 3, false).is_err());
-        assert!(sequence.validate(2, 2, 3, false).is_err());
-        sequence.validate(3, 2, 3, false).unwrap();
-        sequence.complete(3, 2);
-        sequence.validate(3, 3, 3, false).unwrap();
-        sequence.complete(3, 3);
+        let mut sequence = MultiFrameSequence::new(3);
+        assert!(sequence.validate(request(0, 1, false)).is_err());
+        assert!(sequence.validate(request(4, 1, false)).is_err());
+        assert!(sequence.validate(request(3, 2, false)).is_err());
+        sequence.validate(request(3, 1, false)).unwrap();
+        sequence.complete(request(3, 1, false));
+        assert!(sequence.validate(request(3, 1, false)).is_err());
+        assert!(sequence.validate(request(3, 3, false)).is_err());
+        assert!(sequence.validate(request(2, 2, false)).is_err());
+        sequence.validate(request(3, 2, false)).unwrap();
+        sequence.complete(request(3, 2, false));
+        sequence.validate(request(3, 3, false)).unwrap();
+        sequence.complete(request(3, 3, false));
         // A different multiplier is legal after the pair is complete.
-        sequence.validate(2, 1, 3, false).unwrap();
-        sequence.complete(2, 1);
+        sequence.validate(request(2, 1, false)).unwrap();
+        sequence.complete(request(2, 1, false));
         // Reset at index 1 may discard an incomplete pair, including changing count.
-        sequence.validate(3, 1, 3, true).unwrap();
-        sequence.complete(3, 1);
-        assert!(sequence.validate(3, 3, 3, true).is_err());
-        sequence.validate(3, 2, 3, true).unwrap();
+        sequence.validate(request(3, 1, true)).unwrap();
+        sequence.complete(request(3, 1, true));
+        assert!(sequence.validate(request(3, 3, true)).is_err());
+        sequence.validate(request(3, 2, true)).unwrap();
+    }
+
+    #[test]
+    fn a_fitting_request_runs_the_evaluation_and_advances_the_sequence() {
+        let mut sequence = MultiFrameSequence::new(3);
+        let mut evaluations = 0;
+        sequence
+            .record(request(3, 1, false), || {
+                evaluations += 1;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(evaluations, 1);
+        assert!(sequence.validate(request(3, 1, false)).is_err());
+        sequence.validate(request(3, 2, false)).unwrap();
+    }
+
+    #[test]
+    fn a_failed_evaluation_leaves_the_sequence_where_it_was() {
+        let mut sequence = MultiFrameSequence::new(3);
+        let failed = sequence.record(request(3, 1, false), || {
+            Err(nvngx_sys::Error::Other("the SDK refused".into()))
+        });
+        assert!(failed.is_err());
+        sequence.validate(request(3, 1, false)).unwrap();
+        assert!(sequence.validate(request(3, 2, false)).is_err());
+    }
+
+    #[test]
+    fn a_refused_request_never_reaches_the_evaluation() {
+        let mut sequence = MultiFrameSequence::new(3);
+        let mut evaluations = 0;
+        let refused = sequence.record(request(4, 1, false), || {
+            evaluations += 1;
+            Ok(())
+        });
+        assert!(refused.is_err());
+        assert_eq!(evaluations, 0);
+    }
+
+    #[test]
+    fn a_request_carries_the_callers_count_index_and_reset() {
+        let mut params = FrameGenerationEvaluationParameters::new();
+        params.set_multi_frame(3, 2);
+        params.set_reset(true);
+        assert_eq!(
+            MultiFrameRequest::of(&params.opt_eval_params),
+            request(3, 2, true)
+        );
+        params.set_reset(false);
+        assert!(!MultiFrameRequest::of(&params.opt_eval_params).reset);
     }
 }

@@ -718,22 +718,20 @@ pub fn HELPERS_NVSDK_NGX_Create_ImageView_Resource_VK(
     height: u32,
     readWrite: bool,
 ) -> NVSDK_NGX_Resource_VK {
-    let mut resource = NVSDK_NGX_Resource_VK {
+    NVSDK_NGX_Resource_VK {
+        Resource: NVSDK_NGX_Resource_VK__bindgen_ty_1::from_image_view_info(
+            NVSDK_NGX_ImageViewInfo_VK {
+                ImageView: imageView,
+                Image: image,
+                SubresourceRange: subresourceRange,
+                Format: format,
+                Width: width,
+                Height: height,
+            },
+        ),
         Type: NVSDK_NGX_Resource_VK_Type::NVSDK_NGX_RESOURCE_VK_TYPE_VK_IMAGEVIEW,
         ReadWrite: readWrite,
-        ..Default::default()
-    };
-    unsafe {
-        *resource.Resource.ImageViewInfo.as_mut() = NVSDK_NGX_ImageViewInfo_VK {
-            ImageView: imageView,
-            Image: image,
-            SubresourceRange: subresourceRange,
-            Format: format,
-            Width: width,
-            Height: height,
-        };
     }
-    resource
 }
 
 #[cfg(test)]

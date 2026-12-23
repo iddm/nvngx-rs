@@ -40,13 +40,16 @@ const _: () = assert!(
 );
 
 fn main() {
-    let multiplier: u32 = std::env::args()
-        .nth(1)
-        .map_or(2, |arg| arg.parse().expect("multiplier must be an integer"));
-    assert!(
-        multiplier >= 2,
-        "Use a multiplier of at least 2; 1x bypasses FG."
-    );
+    let multiplier: u32 = match std::env::args().nth(1).map(|arg| arg.parse::<u32>()) {
+        None => 2,
+        Some(Ok(multiplier)) if multiplier >= 2 => multiplier,
+        Some(_) => {
+            eprintln!(
+                "Usage: frame_generation [MULTIPLIER]: a whole number of at least 2 (1x bypasses FG)."
+            );
+            std::process::exit(2);
+        }
+    };
     let generated_count = multiplier - 1;
     let required_extensions = nvngx::vk::RequiredExtensions::get().unwrap();
     let mut vulkan_12_features =
@@ -115,10 +118,13 @@ fn main() {
         fg.multi_frame_count_max() + 1
     );
 
-    assert!(
-        generated_count <= fg.multi_frame_count_max(),
-        "Requested multiplier exceeds this device's FG capability."
-    );
+    if generated_count > fg.multi_frame_count_max() {
+        eprintln!(
+            "This device generates at most {}x; {multiplier}x was asked for.",
+            fg.multi_frame_count_max() + 1
+        );
+        std::process::exit(2);
+    }
     let mut allocator = vk_mini_init.get_allocator();
 
     // 3) Resources.
@@ -523,6 +529,17 @@ fn main() {
         )
         .unwrap_or_else(|_| panic!("save {name}"));
     };
+    // A run with another multiplier wrote other interpolated file names; drop
+    // them so every interpolated PNG left belongs to this run.
+    if let Ok(entries) = std::fs::read_dir(example_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("interpolated") && name.ends_with(".png") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
     save(&readback_prev, "prev_real.png");
     for (offset, readback) in readback_interp.iter().enumerate() {
         let name = if multiplier == 2 {
@@ -535,8 +552,14 @@ fn main() {
     save(&readback_current, "current_real.png");
 
     println!(
-        "DLSS-G {multiplier}x demo complete: {generated_count} generated PNGs in {example_dir}. Expected offsets: PAN_X * index / multiplier."
+        "DLSS-G {multiplier}x demo complete: {generated_count} generated PNGs in {example_dir}."
     );
+    for index in 1..multiplier {
+        println!(
+            "  generated frame {index}: expected horizontal offset {} px",
+            PAN_X as f32 * index as f32 / multiplier as f32
+        );
+    }
 
     // 7) Cleanup
     allocations::destroy_buffer(&vk_mini_init.device, &mut allocator, staging);

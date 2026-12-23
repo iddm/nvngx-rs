@@ -146,7 +146,7 @@ fn image_resource_preserves_descriptor_and_access() {
     );
     assert!(unsafe { is_image_view(&resource) });
     assert!(resource.ReadWrite);
-    let image = unsafe { resource.Resource.ImageViewInfo.as_ref() };
+    let image = resource.image_view_info().expect("an image view");
     assert_eq!(image.ImageView, VkImageView::from_raw(11));
     assert_eq!(image.Image, VkImage::from_raw(12));
     assert_eq!(image.SubresourceRange.base_mip_level, 2);
@@ -371,10 +371,13 @@ fn invalid_images_are_rejected_before_mutating_parameters() {
         Type: NVSDK_NGX_Resource_VK_Type::NVSDK_NGX_RESOURCE_VK_TYPE_VK_BUFFER,
         ..Default::default()
     };
+    // One raw pointer for both fields: a second `&mut buffer` would invalidate
+    // the first pointer before the helpers read it.
+    let buffer_pointer = &raw mut buffer;
     let mut ss = NVSDK_NGX_VK_DLSS_Eval_Params::default();
-    ss.GBufferSurface.pInAttrib[15] = &mut buffer;
+    ss.GBufferSurface.pInAttrib[15] = buffer_pointer;
     let mut rr = NVSDK_NGX_VK_DLSSD_Eval_Params::default();
-    rr.pInResponsivityMask = &mut buffer;
+    rr.pInResponsivityMask = buffer_pointer;
     unsafe {
         assert_eq!(
             HELPERS_NGX_VULKAN_EVALUATE_DLSS_EXT(
@@ -404,15 +407,18 @@ fn ray_reconstruction_passes_matrices_and_transparency_resources() {
     let mut params = Parameters::default();
     let mut matrix = [0.0f32; 16];
     let mut image = NVSDK_NGX_Resource_VK::default();
+    // One raw pointer for both fields, as in
+    // `invalid_images_are_rejected_before_mutating_parameters`.
+    let image_pointer = &raw mut image;
     let mut eval = NVSDK_NGX_VK_DLSSD_Eval_Params::default();
     eval.pInWorldToViewMatrix = matrix.as_mut_ptr();
-    eval.pInTransparencyLayer = &mut image;
+    eval.pInTransparencyLayer = image_pointer;
     eval.InTransparencyLayerSubrectBase.X = 7;
     eval.InRenderSubrectDimensions = NVSDK_NGX_Dimensions {
         Width: 1280,
         Height: 720,
     };
-    eval.pInResponsivityMask = &mut image;
+    eval.pInResponsivityMask = image_pointer;
     eval.InResponsivityMaskSubrectBase.Y = 9;
     unsafe {
         HELPERS_NGX_VULKAN_EVALUATE_DLSSD_EXT(
