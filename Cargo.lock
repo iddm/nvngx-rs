@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "nvngx"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "ash",
  "bitflags",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "nvngx-sys"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "ash",
  "bindgen",

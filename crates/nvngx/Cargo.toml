@@ -16,7 +16,7 @@ ash = "0.38"
 log = "0.4"
 uuid = { version = "1.27", features = ["v4"] }
 bitflags = "2.13"
-nvngx-sys = { version = "0.3.1", path = "../nvngx-sys" }
+nvngx-sys = { version = "0.4.0", path = "../nvngx-sys" }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
