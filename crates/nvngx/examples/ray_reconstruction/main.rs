@@ -493,7 +493,18 @@ fn main() {
                 }
 
                 // Wire DLSS-RR.
+                let camera =
+                    common::camera::Camera::orbit(0.0, render_width as f32 / render_height as f32);
+                out_img.image_barrier(
+                    dev,
+                    cb,
+                    vk::PipelineStageFlags2::COMPUTE_SHADER,
+                    vk::AccessFlags2::SHADER_READ | vk::AccessFlags2::SHADER_WRITE,
+                    vk::ImageLayout::GENERAL,
+                );
                 let eval = rr.get_evaluation_parameters_mut();
+                eval.set_world_to_view_matrix(&camera.world_to_view);
+                eval.set_view_to_clip_matrix(&camera.view_to_clip);
                 eval.set_color_input(mk_desc(
                     &color_img,
                     color_format,
@@ -551,7 +562,9 @@ fn main() {
                 eval.set_reset(is_first);
                 eval.set_rendering_dimensions([0, 0], [render_width, render_height]);
 
+                imgops::before_ngx(dev, cb);
                 rr.evaluate(cb).expect("DLSS-RR evaluate");
+                out_img.after_ngx(true);
 
                 if is_last {
                     out_img.image_barrier(

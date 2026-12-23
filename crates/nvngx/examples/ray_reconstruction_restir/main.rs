@@ -1,4 +1,5 @@
-//! Ray Reconstruction with ReSTIR - demonstrates hit distance resources.
+//! Ray Reconstruction resource template with simulated secondary hit distances.
+//! This example does not implement ReSTIR sampling or reservoir resampling.
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -205,7 +206,7 @@ fn main() {
             imgops::clear_color_image(dev, cb, depth_img.image, [1.0, 0.0, 0.0, 0.0]);
             imgops::clear_color_image(dev, cb, diffuse_albedo_img.image, [0.5, 0.5, 0.5, 1.0]);
             imgops::clear_color_image(dev, cb, specular_albedo_img.image, [0.04, 0.04, 0.04, 1.0]);
-            imgops::clear_color_image(dev, cb, normals_img.image, [0.0, 0.0, 1.0, 0.0]);
+            imgops::clear_color_image(dev, cb, normals_img.image, [0.0, 0.0, -1.0, 0.0]);
             imgops::clear_color_image(dev, cb, roughness_img.image, [0.5, 0.0, 0.0, 0.0]);
             // ReSTIR hit distances (simulated)
             imgops::clear_color_image(dev, cb, diffuse_hit_dist_img.image, [10.0, 0.0, 0.0, 0.0]);
@@ -257,7 +258,20 @@ fn main() {
                 }
             };
 
+            // This resource template models a stationary plane at positive view Z.
+            let camera =
+                common::camera::Camera::orbit(0.0, render_width as f32 / render_height as f32);
+            out_img.image_barrier(
+                dev,
+                cb,
+                vk::PipelineStageFlags2::COMPUTE_SHADER,
+                vk::AccessFlags2::SHADER_READ | vk::AccessFlags2::SHADER_WRITE,
+                vk::ImageLayout::GENERAL,
+            );
             let eval = rr.get_evaluation_parameters_mut();
+            // The template's plane uses identical world and view coordinates.
+            eval.set_world_to_view_matrix(&common::camera::IDENTITY);
+            eval.set_view_to_clip_matrix(&camera.view_to_clip);
             eval.set_color_input(make_desc(
                 &color_img,
                 vk::Format::R16G16B16A16_SFLOAT,
@@ -336,8 +350,10 @@ fn main() {
             eval.set_reset(true);
             eval.set_rendering_dimensions([0, 0], [render_width, render_height]);
 
+            imgops::before_ngx(dev, cb);
             rr.evaluate(cb)
                 .expect("Ray Reconstruction + ReSTIR evaluate");
+            out_img.after_ngx(true);
 
             // Readback
             out_img.image_barrier(

@@ -258,6 +258,29 @@ impl VkImageResourceDescription {
     }
 }
 
+impl TryFrom<VkBufferResourceDescription> for NVSDK_NGX_Resource_VK {
+    type Error = nvngx_sys::Error;
+
+    fn try_from(value: VkBufferResourceDescription) -> Result<Self> {
+        let size = u32::try_from(value.size_in_bytes)
+            .map_err(|_| nvngx_sys::Error::Other("NGX buffer size exceeds u32::MAX.".into()))?;
+        let mut resource = NVSDK_NGX_Resource_VK__bindgen_ty_1::default();
+        // SAFETY: The union storage is aligned and large enough for BufferInfo.
+        // Type below selects the same member for the SDK.
+        unsafe {
+            *resource.BufferInfo.as_mut() = nvngx_sys::NVSDK_NGX_BufferInfo_VK {
+                Buffer: value.buffer,
+                SizeInBytes: size,
+            };
+        }
+        Ok(Self {
+            Resource: resource,
+            Type: NVSDK_NGX_Resource_VK_Type::NVSDK_NGX_RESOURCE_VK_TYPE_VK_BUFFER,
+            ReadWrite: matches!(value.mode, VkResourceMode::Writable),
+        })
+    }
+}
+
 impl From<VkImageResourceDescription> for NVSDK_NGX_Resource_VK {
     fn from(value: VkImageResourceDescription) -> Self {
         let vk_image_subresource_range = vk::ImageSubresourceRange {

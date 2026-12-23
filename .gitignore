@@ -4,5 +4,6 @@ target/
 nvngx.log
 nvsdk_ngx.log
 
-# Sample generated image
-crates/nvngx/examples/upsample/upsampled.png
+# Images the examples write when they run; baboon.png is their tracked input
+crates/nvngx/examples/**/*.png
+!crates/nvngx/examples/upsample/baboon.png

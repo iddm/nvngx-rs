@@ -56,34 +56,33 @@ impl FrameGenerationCreateParameters {
 ///
 /// Similar to [`nvngx_sys::NVSDK_NGX_VK_DLSSG_Eval_Params`] and
 /// [`nvngx_sys::NVSDK_NGX_DLSSG_Opt_Eval_Params`]. Pointers in the
-/// underlying SDK eval struct refer back to the resources owned by
-/// this struct, so it must not be moved between
-/// [`Self::set_*`](FrameGenerationEvaluationParameters::set_backbuffer)
-/// calls and the matching evaluate call.
+/// underlying SDK eval struct are refreshed immediately before evaluation, so
+/// this object may be moved after setting resources. Vulkan resources themselves
+/// remain owned by the caller and must outlive GPU execution.
 #[derive(Debug)]
 pub struct FrameGenerationEvaluationParameters {
     /// The backbuffer resource.
-    pub(crate) backbuffer_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) backbuffer_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The depth buffer.
-    pub(crate) depth_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) depth_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The motion vectors.
-    pub(crate) motion_vectors_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) motion_vectors_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The HUD-less resource.
-    pub(crate) hudless_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) hudless_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The UI resource.
-    pub(crate) ui_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) ui_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Single-channel UI opacity.
-    pub(crate) ui_alpha_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) ui_alpha_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Bidirectional distortion field.
-    pub(crate) bidirectional_distortion_field_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) bidirectional_distortion_field_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The output interpolated frame.
-    pub(crate) output_interp_frame_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) output_interp_frame_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The output real frame.
-    pub(crate) output_real_frame_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) output_real_frame_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Output buffer that the snippet writes a single byte into to
     /// indicate that the host should not display the interpolated
     /// frame.
-    pub(crate) output_disable_interpolation_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) output_disable_interpolation_resource: Option<NVSDK_NGX_Resource_VK>,
 
     /// The evaluation parameters.
     pub(crate) eval_params: NVSDK_NGX_VK_DLSSG_Eval_Params,
@@ -104,16 +103,16 @@ impl Default for FrameGenerationEvaluationParameters {
         };
 
         Self {
-            backbuffer_resource: unsafe { std::mem::zeroed() },
-            depth_resource: unsafe { std::mem::zeroed() },
-            motion_vectors_resource: unsafe { std::mem::zeroed() },
-            hudless_resource: unsafe { std::mem::zeroed() },
-            ui_resource: unsafe { std::mem::zeroed() },
-            ui_alpha_resource: unsafe { std::mem::zeroed() },
-            bidirectional_distortion_field_resource: unsafe { std::mem::zeroed() },
-            output_interp_frame_resource: unsafe { std::mem::zeroed() },
-            output_real_frame_resource: unsafe { std::mem::zeroed() },
-            output_disable_interpolation_resource: unsafe { std::mem::zeroed() },
+            backbuffer_resource: None,
+            depth_resource: None,
+            motion_vectors_resource: None,
+            hudless_resource: None,
+            ui_resource: None,
+            ui_alpha_resource: None,
+            bidirectional_distortion_field_resource: None,
+            output_interp_frame_resource: None,
+            output_real_frame_resource: None,
+            output_disable_interpolation_resource: None,
             eval_params: NVSDK_NGX_VK_DLSSG_Eval_Params::default(),
             opt_eval_params,
         }
@@ -128,14 +127,12 @@ impl FrameGenerationEvaluationParameters {
 
     /// Sets the backbuffer (required).
     pub fn set_backbuffer(&mut self, description: VkImageResourceDescription) {
-        self.backbuffer_resource = description.into();
-        self.eval_params.pBackbuffer = std::ptr::addr_of_mut!(self.backbuffer_resource);
+        self.backbuffer_resource = Some(description.into());
     }
 
     /// Sets the depth buffer (required).
     pub fn set_depth(&mut self, description: VkImageResourceDescription) {
-        self.depth_resource = description.into();
-        self.eval_params.pDepth = std::ptr::addr_of_mut!(self.depth_resource);
+        self.depth_resource = Some(description.into());
     }
 
     /// Sets the motion vectors (required).
@@ -148,67 +145,102 @@ impl FrameGenerationEvaluationParameters {
     ) {
         const DEFAULT_SCALING: [f32; 2] = [1.0f32, 1.0f32];
 
-        self.motion_vectors_resource = description.into();
+        self.motion_vectors_resource = Some(description.into());
         let scales = scale.unwrap_or(DEFAULT_SCALING);
-        self.eval_params.pMVecs = std::ptr::addr_of_mut!(self.motion_vectors_resource);
         self.opt_eval_params.mvecScale = scales;
     }
 
     /// Sets the HUD-less resource (optional).
     pub fn set_hudless(&mut self, description: VkImageResourceDescription) {
-        self.hudless_resource = description.into();
-        self.eval_params.pHudless = std::ptr::addr_of_mut!(self.hudless_resource);
+        self.hudless_resource = Some(description.into());
     }
 
     /// Sets the UI resource (optional).
     pub fn set_ui(&mut self, description: VkImageResourceDescription) {
-        self.ui_resource = description.into();
-        self.eval_params.pUI = std::ptr::addr_of_mut!(self.ui_resource);
+        self.ui_resource = Some(description.into());
     }
 
     /// Sets the single-channel UI opacity resource (optional, values from 0 to 1).
     pub fn set_ui_alpha(&mut self, description: VkImageResourceDescription) {
-        self.ui_alpha_resource = description.into();
-        self.eval_params.pUIAlpha = std::ptr::addr_of_mut!(self.ui_alpha_resource);
+        self.ui_alpha_resource = Some(description.into());
     }
 
     /// Sets the bidirectional distortion field resource (optional).
     pub fn set_bidirectional_distortion_field(&mut self, description: VkImageResourceDescription) {
-        self.bidirectional_distortion_field_resource = description.into();
-        self.eval_params.pBidirectionalDistortionField =
-            std::ptr::addr_of_mut!(self.bidirectional_distortion_field_resource);
+        self.bidirectional_distortion_field_resource = Some(description.into());
     }
 
     /// Sets the output interpolated frame (required).
     pub fn set_output_interpolated_frame(&mut self, description: VkImageResourceDescription) {
-        self.output_interp_frame_resource = description.into();
-        self.eval_params.pOutputInterpFrame =
-            std::ptr::addr_of_mut!(self.output_interp_frame_resource);
+        self.output_interp_frame_resource = Some(description.into());
     }
 
     /// Sets the output real frame (optional).
     pub fn set_output_real_frame(&mut self, description: VkImageResourceDescription) {
-        self.output_real_frame_resource = description.into();
-        self.eval_params.pOutputRealFrame = std::ptr::addr_of_mut!(self.output_real_frame_resource);
+        self.output_real_frame_resource = Some(description.into());
     }
 
     /// Sets the optional output buffer that the snippet writes to so
     /// it can ask the host to skip displaying the interpolated frame.
     /// Must be at least 4 bytes; the snippet writes `1` to the first
     /// byte if the interpolated frame should not be displayed.
-    pub fn set_output_disable_interpolation(&mut self, description: VkImageResourceDescription) {
-        self.output_disable_interpolation_resource = description.into();
-        self.eval_params.pOutputDisableInterpolation =
-            std::ptr::addr_of_mut!(self.output_disable_interpolation_resource);
+    /// Returns an error for a read-only buffer or a size outside 4..=u32::MAX.
+    pub fn set_output_disable_interpolation(
+        &mut self,
+        description: VkBufferResourceDescription,
+    ) -> Result {
+        if description.size_in_bytes < 4 || !matches!(description.mode, VkResourceMode::Writable) {
+            return Err(nvngx_sys::Error::Other(
+                "FG interpolation-disable output must be a writable buffer of at least 4 bytes."
+                    .into(),
+            ));
+        }
+        self.output_disable_interpolation_resource = Some(description.try_into()?);
+        Ok(())
     }
 
     /// Sets the multi-frame count and the current intermediate frame
     /// index (DLSS 4 multi-frame generation). For 2x, `count=1, index=1`.
     /// For 4x the host calls evaluate three times with `count=3` and
     /// `index=1..=3` (defaults to `(1, 1)`).
+    /// Keep all inputs unchanged for the sequence and preserve each output
+    /// before the next evaluation overwrites it. The feature validates the
+    /// count, device limit and index order during evaluation.
     pub fn set_multi_frame(&mut self, count: u32, index: u32) {
         self.opt_eval_params.multiFrameCount = count;
         self.opt_eval_params.multiFrameIndex = index;
+    }
+
+    /// Selects an output multiplier and a one-based generated-frame index.
+    /// For example, 4x requires three evaluations with indices 1, 2 and 3.
+    /// A multiplier of 1 means bypassing FG, so it is rejected here.
+    /// The device's maximum is checked by [`FrameGenerationFeature::evaluate`].
+    ///
+    /// ```
+    /// let mut params = nvngx::FrameGenerationEvaluationParameters::new();
+    /// for index in 1..4 {
+    ///     params.set_frame_generation_multiplier(4, index).unwrap();
+    ///     // Configure the feature's parameters this way, evaluate once, then
+    ///     // preserve/present that output before evaluating the next index.
+    /// }
+    /// assert!(params.set_frame_generation_multiplier(1, 1).is_err());
+    /// ```
+    pub fn set_frame_generation_multiplier(&mut self, multiplier: u32, index: u32) -> Result {
+        let count = multiplier
+            .checked_sub(1)
+            .filter(|&count| count > 0)
+            .ok_or_else(|| {
+                nvngx_sys::Error::Other(
+                    "FG multiplier must be at least 2; bypass FG for 1x.".into(),
+                )
+            })?;
+        if !(1..=count).contains(&index) {
+            return Err(nvngx_sys::Error::Other(
+                "FG index must be in 1..multiplier.".into(),
+            ));
+        }
+        self.set_multi_frame(count, index);
+        Ok(())
     }
 
     /// Sets the camera view-to-clip matrix (should NOT contain TAA jitter).
@@ -454,12 +486,102 @@ impl FrameGenerationEvaluationParameters {
 
     /// Returns a pointer to the evaluation parameters.
     pub(crate) fn get_eval_params(&mut self) -> *mut NVSDK_NGX_VK_DLSSG_Eval_Params {
+        // Rebuild pointers only at the call boundary: moving this owner is safe.
+        self.eval_params.pBackbuffer = self
+            .backbuffer_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.eval_params.pDepth = self
+            .depth_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.eval_params.pMVecs = self
+            .motion_vectors_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.eval_params.pHudless = self
+            .hudless_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.eval_params.pUI = self
+            .ui_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.eval_params.pUIAlpha = self
+            .ui_alpha_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.eval_params.pBidirectionalDistortionField = self
+            .bidirectional_distortion_field_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.eval_params.pOutputInterpFrame = self
+            .output_interp_frame_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.eval_params.pOutputRealFrame = self
+            .output_real_frame_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.eval_params.pOutputDisableInterpolation = self
+            .output_disable_interpolation_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
         std::ptr::addr_of_mut!(self.eval_params)
     }
+}
 
-    /// Returns a pointer to the optional evaluation parameters.
-    pub(crate) fn get_opt_eval_params(&mut self) -> *mut NVSDK_NGX_DLSSG_Opt_Eval_Params {
-        std::ptr::addr_of_mut!(self.opt_eval_params)
+/// Tracks completed CPU recording calls, not GPU completion or presentation.
+#[derive(Debug, Default)]
+struct MultiFrameSequence {
+    pending: Option<PendingFrame>,
+}
+
+/// The next frame an unfinished multi-frame sequence expects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PendingFrame {
+    count: u32,
+    next_index: u32,
+}
+
+impl MultiFrameSequence {
+    fn validate(&self, count: u32, index: u32, max: u32, reset: bool) -> Result {
+        if count == 0 || count > max || !(1..=count).contains(&index) {
+            return Err(nvngx_sys::Error::Other(format!(
+                "Invalid FG sequence: count={count}, index={index}, device maximum={max}."
+            )));
+        }
+        // The SDK allows reset at index 1 to abandon an incomplete sequence.
+        let expected = self.pending.unwrap_or(PendingFrame {
+            count,
+            next_index: 1,
+        });
+        let requested = PendingFrame {
+            count,
+            next_index: index,
+        };
+        if !(reset && index == 1) && expected != requested {
+            return Err(nvngx_sys::Error::Other(
+                "FG indices must run consecutively from 1 through count; change count only between sequences.".into()
+            ));
+        }
+        Ok(())
+    }
+
+    fn complete(&mut self, count: u32, index: u32) {
+        self.pending = (index < count).then_some(PendingFrame {
+            count,
+            next_index: index + 1,
+        });
+    }
+}
+
+/// The number of intermediate frames a device may generate per real frame,
+/// from what NGX advertises: `None`, 0 and 1 all mean 2x only (one frame).
+const fn multi_frame_count_max_from(advertised: Option<u32>) -> u32 {
+    match advertised {
+        Some(count) if count > 1 => count,
+        _ => 1,
     }
 }
 
@@ -471,6 +593,8 @@ pub type DlssgFeature = FrameGenerationFeature;
 pub struct FrameGenerationFeature {
     feature: Feature,
     parameters: FrameGenerationEvaluationParameters,
+    sequence: MultiFrameSequence,
+    multi_frame_count_max: u32,
 }
 
 impl FrameGenerationFeature {
@@ -482,10 +606,26 @@ impl FrameGenerationFeature {
             ));
         }
 
+        let multi_frame_count_max = Self::query_multi_frame_count_max(&feature);
         Ok(Self {
             feature,
             parameters: FrameGenerationEvaluationParameters::new(),
+            sequence: MultiFrameSequence::default(),
+            multi_frame_count_max,
         })
+    }
+
+    /// Reads the device's maximum once. NGX advertises it only as an output
+    /// capability parameter (`nvsdk_ngx_defs_dlssg.h`, "access via
+    /// GetDeviceCapabilityParameters"), so a feature created from an allocated
+    /// map does not carry it; the feature's own map is the fallback when the
+    /// capability query fails (an older driver).
+    fn query_multi_frame_count_max(feature: &Feature) -> u32 {
+        let name = nvngx_sys::NVSDK_NGX_DLSSG_Parameter_MultiFrameCountMax;
+        let advertised = FeatureParameters::get_capability_parameters()
+            .and_then(|capabilities| capabilities.get_u32(name))
+            .or_else(|_| feature.get_parameters().get_u32(name));
+        multi_frame_count_max_from(advertised.ok())
     }
 
     /// Returns the inner feature object.
@@ -537,33 +677,182 @@ impl FrameGenerationFeature {
             .set_u32(nvngx_sys::NVSDK_NGX_DLSSG_Parameter_EvalFlags, flags.bits());
     }
 
-    /// Sets the optional 64-bit backbuffer frame id.
+    /// Sets the optional 64-bit backbuffer frame id. Increment once per rendered
+    /// frame (including while FG is disabled), not once per generated frame.
     pub fn set_backbuffer_frame_id(&self, id: u64) {
         self.feature
             .get_parameters()
             .set_u64(nvngx_sys::NVSDK_NGX_DLSSG_Parameter_BackbufferFrameID, id);
     }
 
-    /// Returns the maximum number of intermediate frames the snippet
-    /// can generate per real frame (DLSS 4). Returns `1` if the
-    /// snippet does not advertise multi-frame support.
+    /// Returns the maximum number of intermediate frames the device can
+    /// generate per real frame (DLSS 4), read from NGX's capability map when
+    /// the feature was created. Returns `1` (2x only) when the device
+    /// advertises 0, 1 or nothing.
     pub fn multi_frame_count_max(&self) -> u32 {
-        self.feature
-            .get_parameters()
-            .get_u32(nvngx_sys::NVSDK_NGX_DLSSG_Parameter_MultiFrameCountMax)
-            .unwrap_or(1)
+        self.multi_frame_count_max
     }
 
-    /// Evaluates the feature.
+    /// Records one generated frame. For Mx output, call M-1 times with consecutive
+    /// indices, preserving each output and synchronizing GPU accesses yourself.
+    /// Inputs must remain unchanged within a sequence. This method neither submits
+    /// the command buffer nor presents or paces frames.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, recording nothing, when the multi-frame count is 0 or
+    /// above [`Self::multi_frame_count_max`], when the index is outside
+    /// `1..=count` or does not follow the previous call's (a reset at index 1
+    /// may start a new sequence), or when NGX's evaluation fails; a failed
+    /// evaluation does not advance the sequence.
     pub fn evaluate(&mut self, command_buffer: vk::CommandBuffer) -> Result {
+        let count = self.parameters.opt_eval_params.multiFrameCount;
+        let index = self.parameters.opt_eval_params.multiFrameIndex;
+        self.sequence.validate(
+            count,
+            index,
+            self.multi_frame_count_max(),
+            self.parameters.opt_eval_params.reset,
+        )?;
+        let eval = self.parameters.get_eval_params();
+        let opt = std::ptr::addr_of_mut!(self.parameters.opt_eval_params);
         Result::from(unsafe {
             nvngx_sys::HELPERS_NGX_VULKAN_EVALUATE_DLSSG(
                 command_buffer,
                 self.feature.handle.0,
                 self.feature.parameters.0,
-                self.parameters.get_eval_params(),
-                self.parameters.get_opt_eval_params(),
+                eval,
+                opt,
             )
-        })
+        })?;
+        // A failed SDK call must not advance the sequence.
+        self.sequence.complete(count, index);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unadvertised_or_zero_maximum_still_allows_one_generated_frame() {
+        assert_eq!(multi_frame_count_max_from(None), 1);
+        assert_eq!(multi_frame_count_max_from(Some(0)), 1);
+        assert_eq!(multi_frame_count_max_from(Some(1)), 1);
+        assert_eq!(multi_frame_count_max_from(Some(3)), 3);
+    }
+
+    #[test]
+    fn resources_are_rebound_after_moving_parameters() {
+        let mut params = FrameGenerationEvaluationParameters::new();
+        params.set_backbuffer(VkImageResourceDescription {
+            width: 1920,
+            ..Default::default()
+        });
+        params.set_ui_alpha(VkImageResourceDescription {
+            width: 960,
+            ..Default::default()
+        });
+        params.get_eval_params();
+        // Move after preparing once; every subsequent evaluation must refresh pointers.
+        let mut moved = Box::new(params);
+        let eval = unsafe { &*moved.get_eval_params() };
+        assert_eq!(
+            eval.pBackbuffer.cast_const(),
+            std::ptr::from_ref(moved.backbuffer_resource.as_ref().unwrap())
+        );
+        assert_eq!(
+            eval.pUIAlpha.cast_const(),
+            std::ptr::from_ref(moved.ui_alpha_resource.as_ref().unwrap())
+        );
+        assert!(eval.pHudless.is_null());
+        assert!(eval.pOutputDisableInterpolation.is_null());
+        // SAFETY: The refreshed pointer refers to this still-live owned image descriptor.
+        assert_eq!(
+            unsafe { (*eval.pBackbuffer).Resource.ImageViewInfo.as_ref().Width },
+            1920
+        );
+    }
+
+    #[test]
+    fn interpolation_disable_output_is_a_checked_buffer() {
+        let mut params = FrameGenerationEvaluationParameters::new();
+        let mut buffer = VkBufferResourceDescription {
+            size_in_bytes: 4,
+            mode: VkResourceMode::Writable,
+            ..Default::default()
+        };
+        params.set_output_disable_interpolation(buffer).unwrap();
+        let eval = unsafe { &*params.get_eval_params() };
+        // SAFETY: The setter constructed and selected the BufferInfo union member.
+        let resource = unsafe { &*eval.pOutputDisableInterpolation };
+        assert_eq!(
+            resource.Type,
+            NVSDK_NGX_Resource_VK_Type::NVSDK_NGX_RESOURCE_VK_TYPE_VK_BUFFER
+        );
+        assert!(resource.ReadWrite);
+        assert_eq!(
+            unsafe { resource.Resource.BufferInfo.as_ref().SizeInBytes },
+            4
+        );
+        buffer.size_in_bytes = 3;
+        assert!(params.set_output_disable_interpolation(buffer).is_err());
+        buffer.size_in_bytes = 4;
+        buffer.mode = VkResourceMode::Readable;
+        assert!(params.set_output_disable_interpolation(buffer).is_err());
+        buffer.mode = VkResourceMode::Writable;
+        // A size past `u32::MAX` exists only where `usize` is wider than 32 bits.
+        #[cfg(target_pointer_width = "64")]
+        {
+            buffer.size_in_bytes = u32::MAX as usize + 1;
+            assert!(params.set_output_disable_interpolation(buffer).is_err());
+        }
+    }
+
+    #[test]
+    fn multiplier_converts_to_intermediate_count_and_rejects_invalid_values() {
+        let mut params = FrameGenerationEvaluationParameters::new();
+        for multiplier in [2, 3, 4, 6] {
+            for index in 1..multiplier {
+                params
+                    .set_frame_generation_multiplier(multiplier, index)
+                    .unwrap();
+                assert_eq!(params.opt_eval_params.multiFrameCount, multiplier - 1);
+                assert_eq!(params.opt_eval_params.multiFrameIndex, index);
+            }
+        }
+        for (multiplier, index) in [(0, 1), (1, 1), (4, 0), (4, 4)] {
+            assert!(
+                params
+                    .set_frame_generation_multiplier(multiplier, index)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn multi_frame_sequence_enforces_order_limits_and_reset() {
+        let mut sequence = MultiFrameSequence::default();
+        assert!(sequence.validate(0, 1, 3, false).is_err());
+        assert!(sequence.validate(4, 1, 3, false).is_err());
+        assert!(sequence.validate(3, 2, 3, false).is_err());
+        sequence.validate(3, 1, 3, false).unwrap();
+        sequence.complete(3, 1);
+        assert!(sequence.validate(3, 1, 3, false).is_err());
+        assert!(sequence.validate(3, 3, 3, false).is_err());
+        assert!(sequence.validate(2, 2, 3, false).is_err());
+        sequence.validate(3, 2, 3, false).unwrap();
+        sequence.complete(3, 2);
+        sequence.validate(3, 3, 3, false).unwrap();
+        sequence.complete(3, 3);
+        // A different multiplier is legal after the pair is complete.
+        sequence.validate(2, 1, 3, false).unwrap();
+        sequence.complete(2, 1);
+        // Reset at index 1 may discard an incomplete pair, including changing count.
+        sequence.validate(3, 1, 3, true).unwrap();
+        sequence.complete(3, 1);
+        assert!(sequence.validate(3, 3, 3, true).is_err());
+        sequence.validate(3, 2, 3, true).unwrap();
     }
 }

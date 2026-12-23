@@ -191,12 +191,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let h = trace_scene(ro, rd);
 
     var color: vec3<f32>;
-    var depth: f32 = 1.0;
-    var normal: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
+    var depth: f32 = 65504.0;
+    var normal: vec3<f32> = vec3<f32>(0.0);
     var albedo: vec3<f32> = vec3<f32>(0.05);
     var roughness: f32 = 1.0;
     var mv: vec2<f32> = vec2<f32>(0.0, 0.0);
-    var hit_dist: f32 = 0.0;
+    var hit_dist: f32 = 65504.0;
+    var specular_hit_dist: f32 = 65504.0;
 
     if (h.t > 0.0) {
         // 1-spp diffuse Monte Carlo against a sky-dome + sun.
@@ -208,43 +209,44 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let radiance = vec3<f32>(1.0, 0.95, 0.85) * sun_intensity
                      + vec3<f32>(0.5, 0.7, 1.0) * sky_intensity;
         color = h.albedo * radiance;
-        depth = clamp(h.t / 25.0, 0.0, 1.0);
+        depth = dot(h.pos - cam.pos, cam.fwd);
         normal = h.normal;
         albedo = h.albedo;
         roughness = h.roughness;
-        hit_dist = h.t;
+        // Secondary distances originate on the primary surface, not at the camera.
+        let diffuse_hit = trace_scene(h.pos + h.normal * 0.001, bounce);
+        if (diffuse_hit.t > 0.0) { hit_dist = diffuse_hit.t; }
+        let reflection = reflect(rd, h.normal);
+        let specular_hit = trace_scene(h.pos + h.normal * 0.001, reflection);
+        if (specular_hit.t > 0.0) { specular_hit_dist = specular_hit.t; }
+        // A simple mirror environment term supplies actual specular radiance.
+        let sky = mix(vec3<f32>(0.55, 0.7, 0.95), vec3<f32>(0.85, 0.92, 1.0),
+                      clamp(0.5 + 0.5 * reflection.y, 0.0, 1.0));
+        color += 0.04 * select(sky, specular_hit.albedo * 0.3, specular_hit.t > 0.0);
 
-        // Geometric MV from camera motion alone (no jitter).
-        let cam_unjitter_uv = (vec2<f32>(coord) + vec2<f32>(0.5)) / size_f;
-        let cur_screen = vec2<f32>(
-            cam_unjitter_uv.x * size_f.x,
-            cam_unjitter_uv.y * size_f.y,
-        );
+        // Project the SAME jittered surface point through two unjittered cameras.
+        // Subtracting the pixel centre instead would leak the current jitter into MVs.
+        let cur_screen = project(h.pos, cam, size_f);
         let prev_screen = project(h.pos, cam_prev, size_f);
-        // If prev_screen is invalid (behind camera), zero the MV.
-        if (prev_screen.x >= 0.0) {
-            mv = cur_screen - prev_screen;
-        }
+        mv = prev_screen - cur_screen;
     } else {
         let t = 0.5 + 0.5 * rd.y;
         color = mix(vec3<f32>(0.55, 0.7, 0.95), vec3<f32>(0.85, 0.92, 1.0), t);
-        depth = 1.0;
+        mv = project(cam_prev.pos + rd, cam_prev, size_f)
+           - project(cam.pos + rd, cam, size_f);
+        depth = 65504.0;
         albedo = color;
         roughness = 1.0;
-        normal = vec3<f32>(0.0, 1.0, 0.0);
+        normal = vec3<f32>(0.0);
     }
 
     textureStore(color_out, coord, vec4<f32>(color, 1.0));
     textureStore(depth_out, coord, vec4<f32>(depth, 0.0, 0.0, 0.0));
-    textureStore(normals_out, coord, vec4<f32>(normal * 0.5 + 0.5, 0.0));
+    textureStore(normals_out, coord, vec4<f32>(normal, 0.0));
     textureStore(roughness_out, coord, vec4<f32>(roughness, 0.0, 0.0, 0.0));
     textureStore(diffuse_albedo_out, coord, vec4<f32>(albedo, 1.0));
     textureStore(specular_albedo_out, coord, vec4<f32>(0.04, 0.04, 0.04, 1.0));
     textureStore(mv_out, coord, vec4<f32>(mv, 0.0, 0.0));
     textureStore(diffuse_hit_dist_out, coord, vec4<f32>(hit_dist, 0.0, 0.0, 0.0));
-    // Specular hit distance: mirror the diffuse one. In a real ReSTIR
-    // pipeline this would be a separate specular bounce; the demo
-    // doesn't trace one, so we reuse the primary hit distance as a
-    // stand-in.
-    textureStore(specular_hit_dist_out, coord, vec4<f32>(hit_dist, 0.0, 0.0, 0.0));
+    textureStore(specular_hit_dist_out, coord, vec4<f32>(specular_hit_dist, 0.0, 0.0, 0.0));
 }

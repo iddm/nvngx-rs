@@ -1,5 +1,22 @@
 use ash::vk;
 
+/// Serialize NGX evaluations and make earlier writes available to the next call.
+/// A global dependency also covers NGX's internal resources, which our image
+/// tracker cannot enumerate. Image layout transitions remain the caller's job.
+pub fn before_ngx(dev: &ash::Device, cb: vk::CommandBuffer) {
+    let barrier = vk::MemoryBarrier2::default()
+        .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+        .src_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
+        .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+        .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE);
+    unsafe {
+        dev.cmd_pipeline_barrier2(
+            cb,
+            &vk::DependencyInfo::default().memory_barriers(std::slice::from_ref(&barrier)),
+        );
+    }
+}
+
 pub fn default_subresource_range() -> vk::ImageSubresourceRange {
     vk::ImageSubresourceRange {
         aspect_mask: vk::ImageAspectFlags::COLOR,

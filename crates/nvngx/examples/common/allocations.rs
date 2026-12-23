@@ -17,6 +17,18 @@ pub struct ImageAllocation {
 }
 
 impl ImageAllocation {
+    /// NGX returns images in GENERAL, with inputs readable and outputs writable.
+    /// Account for its recorded GPU accesses before constructing our next barrier.
+    pub fn after_ngx(&mut self, writable: bool) {
+        self.current_layout = vk::ImageLayout::GENERAL;
+        self.current_stage = vk::PipelineStageFlags2::ALL_COMMANDS;
+        self.current_access = if writable {
+            vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE
+        } else {
+            vk::AccessFlags2::MEMORY_READ
+        };
+    }
+
     pub fn image_barrier(
         &mut self,
         device: &ash::Device,

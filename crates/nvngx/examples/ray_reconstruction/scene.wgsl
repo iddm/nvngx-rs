@@ -7,8 +7,8 @@
 //
 // Output bindings follow the order the host expects:
 //   0: noisy color (rgba16f)
-//   1: depth (r32f, linearised, normalised to [0, 1])
-//   2: world-space normals encoded as (n*0.5 + 0.5) (rgba16f)
+//   1: depth (r32f, positive view-space Z)
+//   2: signed world-space unit normals (rgba16f)
 //   3: roughness (r8unorm)
 //   4: diffuse albedo (rgba8unorm)
 //   5: specular albedo (rgba8unorm)
@@ -170,8 +170,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let h = trace_scene(ro, rd);
 
     var color: vec3<f32>;
-    var depth: f32 = 1.0;
-    var normal: vec3<f32> = vec3<f32>(0.0, 1.0, 0.0);
+    var depth: f32 = 65504.0;
+    var normal: vec3<f32> = vec3<f32>(0.0);
     var albedo: vec3<f32> = vec3<f32>(0.05);
     var roughness: f32 = 1.0;
 
@@ -190,8 +190,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // Cosine-weighted PDF cancels the cos in the BRDF integrand:
         // L = albedo * radiance.
         color = h.albedo * radiance;
-        // Linearise depth into [0, 1] given a chosen range.
-        depth = clamp(h.t / 25.0, 0.0, 1.0);
+        // RR linear depth is view-space Z, not distance along the primary ray.
+        depth = dot(h.pos - cam_pos, cam_fwd);
         normal = h.normal;
         albedo = h.albedo;
         roughness = h.roughness;
@@ -199,22 +199,20 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // Sky dome.
         let t = 0.5 + 0.5 * rd.y;
         color = mix(vec3<f32>(0.55, 0.7, 0.95), vec3<f32>(0.85, 0.92, 1.0), t);
-        depth = 1.0;
+        depth = 65504.0;
         albedo = color;
         roughness = 1.0;
-        normal = vec3<f32>(0.0, 1.0, 0.0);
+        normal = vec3<f32>(0.0);
     }
 
     textureStore(color_out, coord, vec4<f32>(color, 1.0));
     textureStore(depth_out, coord, vec4<f32>(depth, 0.0, 0.0, 0.0));
-    // Write world-space normal in [0, 1] encoding (DLSS-RR is happy
-    // with either normalised or re-mappable, and unorm storage forces
-    // the [0, 1] range anyway).
-    textureStore(normals_out, coord, vec4<f32>(normal * 0.5 + 0.5, 0.0));
+    // Floating-point storage preserves the signed unit vector.
+    textureStore(normals_out, coord, vec4<f32>(normal, 0.0));
     textureStore(roughness_out, coord, vec4<f32>(roughness, 0.0, 0.0, 0.0));
     textureStore(diffuse_albedo_out, coord, vec4<f32>(albedo, 1.0));
-    // Specular albedo for non-metals: F0 ≈ 0.04 across RGB.
-    textureStore(specular_albedo_out, coord, vec4<f32>(0.04, 0.04, 0.04, 1.0));
+    // The sampled lighting is purely diffuse; no specular component is present.
+    textureStore(specular_albedo_out, coord, vec4<f32>(0.0, 0.0, 0.0, 1.0));
     // Static camera, static scene → motion vectors are zero. The
     // sub-pixel jitter is handled by DLSS-RR's `set_jitter_offsets`.
     textureStore(mv_out, coord, vec4<f32>(0.0, 0.0, 0.0, 0.0));

@@ -10,17 +10,18 @@ fn main() {
     #[cfg(feature = "generate-bindings")]
     generate_bindings();
     let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
-    assert_eq!(
-        target_arch, "x86_64",
-        "No libraries available for architecture `{target_arch}`"
-    );
 
     // Tell cargo to tell rustc to link to the libraries.
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
-    let dlss_library_path = Path::new(match target_os.as_str() {
-        "windows" => "DLSS/lib/Windows_x86_64",
-        "linux" => "DLSS/lib/Linux_x86_64",
-        x => panic!("No libraries available for OS `{x}`"),
+    // The SDK ships one folder per OS and architecture. Windows x86_64 keeps its
+    // link-libraries in an `x64` subfolder; every other folder holds them directly.
+    let dlss_library_path = Path::new(match (target_os.as_str(), target_arch.as_str()) {
+        ("windows", "x86_64") => "DLSS/lib/Windows_x86_64/x64",
+        ("windows", "aarch64") => "DLSS/lib/Windows_aarch64",
+        ("windows", "arm64ec") => "DLSS/lib/Windows_arm64ec",
+        ("linux", "x86_64") => "DLSS/lib/Linux_x86_64",
+        ("linux", "aarch64") => "DLSS/lib/Linux_aarch64",
+        (os, arch) => panic!("No libraries available for OS `{os}` and architecture `{arch}`"),
     });
 
     // Make the path relative to the crate source, where the DLSS submodule exists
@@ -32,11 +33,10 @@ fn main() {
     // Link the precompiled SDK and its platform runtime dependencies.
     match target_os.as_str() {
         "windows" => {
-            // TODO: Only one architecture is included (and for vs201x)
-            let link_library_path = dlss_library_path.join("x64");
+            // TODO: The vs201x variants are not used
             let windows_mt_suffix = windows_mt_suffix();
             println!("cargo:rustc-link-lib=static=nvsdk_ngx{windows_mt_suffix}");
-            println!("cargo:rustc-link-search={}", link_library_path.display());
+            println!("cargo:rustc-link-search={}", dlss_library_path.display());
             // Link Windows system libraries required by nvsdk_ngx
             println!("cargo:rustc-link-lib=advapi32");
             println!("cargo:rustc-link-lib=user32");

@@ -562,6 +562,7 @@ pub const NVSDK_NGX_DLSSG_Parameter_MultiFrameCount: &[u8; 22] = b"DLSSG.MultiFr
 pub const NVSDK_NGX_DLSSG_Parameter_MultiFrameIndex: &[u8; 22] = b"DLSSG.MultiFrameIndex\0";
 pub const NVSDK_NGX_DLSSG_Parameter_BackbufferFrameID: &[u8; 24] = b"DLSSG.BackbufferFrameID\0";
 pub const NVSDK_NGX_DLSSG_Parameter_UserInterfaceRecompositionEnabled: &[u8; 40] = b"DLSSG.UserInterfaceRecompositionEnabled\0";
+pub const NVSDK_NGX_DLSSG_Parameter_LiteCandidateBlendingEnabled: &[u8; 35] = b"DLSSG.LiteCandidateBlendingEnabled\0";
 #[repr(u32)]
 #[non_exhaustive]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]

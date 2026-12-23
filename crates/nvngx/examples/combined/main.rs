@@ -279,7 +279,9 @@ fn phase_dlss(
             eval.set_reset(true);
             eval.set_rendering_dimensions([0, 0], [src_w, src_h]);
 
+            imgops::before_ngx(dev, cb);
             ss.evaluate(cb).expect("[phase 1] DLSS evaluate");
+            output.after_ngx(true);
 
             output.image_barrier(
                 dev,
@@ -626,7 +628,18 @@ fn phase_ray_reconstruction(
                     );
                 }
 
+                let camera =
+                    common::camera::Camera::orbit(current_angle, render_w as f32 / render_h as f32);
+                rr_output.image_barrier(
+                    dev,
+                    cb,
+                    vk::PipelineStageFlags2::COMPUTE_SHADER,
+                    vk::AccessFlags2::SHADER_READ | vk::AccessFlags2::SHADER_WRITE,
+                    vk::ImageLayout::GENERAL,
+                );
                 let eval = rr.get_evaluation_parameters_mut();
+                eval.set_world_to_view_matrix(&camera.world_to_view);
+                eval.set_view_to_clip_matrix(&camera.view_to_clip);
                 eval.set_color_input(mk_desc(
                     &color,
                     vk::Format::R16G16B16A16_SFLOAT,
@@ -698,7 +711,9 @@ fn phase_ray_reconstruction(
                 eval.set_reset(is_first);
                 eval.set_rendering_dimensions([0, 0], [render_w, render_h]);
 
+                imgops::before_ngx(dev, cb);
                 rr.evaluate(cb).expect("[phase 2] RR evaluate");
+                rr_output.after_ngx(true);
 
                 if is_prev || is_current {
                     rr_output.image_barrier(
@@ -952,13 +967,6 @@ fn phase_frame_generation(
         }
     };
 
-    let identity = [
-        [1.0, 0.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0, 0.0],
-        [0.0, 0.0, 0.0, 1.0],
-    ];
-
     // We re-issue the depth+MV dispatch for the matching camera angle
     // before each FG evaluate. The first evaluate (for the "previous"
     // frame) primes the snippet's temporal cache with reset=true; the
@@ -1039,6 +1047,15 @@ fn phase_frame_generation(
                     vk::ImageLayout::GENERAL,
                 );
 
+                for img in [&mut output_interp, &mut output_real] {
+                    img.image_barrier(
+                        dev,
+                        cb,
+                        vk::PipelineStageFlags2::ALL_COMMANDS,
+                        vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
+                        vk::ImageLayout::GENERAL,
+                    );
+                }
                 let eval = fg.get_evaluation_parameters_mut();
                 eval.set_backbuffer(mk_desc(snapshot, vk::Format::R8G8B8A8_UNORM, false));
                 eval.set_depth(mk_desc(&depth, vk::Format::R32_SFLOAT, false));
@@ -1049,15 +1066,20 @@ fn phase_frame_generation(
                     true,
                 ));
                 eval.set_output_real_frame(mk_desc(&output_real, vk::Format::R8G8B8A8_UNORM, true));
-                eval.set_camera_view_to_clip(&identity);
-                eval.set_clip_to_camera_view(&identity);
-                eval.set_clip_to_prev_clip(&identity);
-                eval.set_prev_clip_to_clip(&identity);
+                let camera =
+                    common::camera::Camera::orbit(current_angle, target_w as f32 / target_h as f32);
+                let previous =
+                    common::camera::Camera::orbit(prev_angle, target_w as f32 / target_h as f32);
+                eval.set_camera_view_to_clip(&camera.view_to_clip);
+                eval.set_clip_to_camera_view(&camera.clip_to_view);
+                eval.set_clip_to_lens_clip(&common::camera::IDENTITY);
+                eval.set_clip_to_prev_clip(&camera.clip_to(&previous));
+                eval.set_prev_clip_to_clip(&previous.clip_to(&camera));
                 eval.set_jitter_offset(0.0, 0.0);
-                eval.set_camera_position([0.0, 0.0, 0.0]);
-                eval.set_camera_vectors([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
-                eval.set_camera_near_far(0.1, 1000.0);
-                eval.set_camera_fov(std::f32::consts::FRAC_PI_2);
+                eval.set_camera_position(camera.position);
+                eval.set_camera_vectors(camera.up, camera.right, camera.forward);
+                eval.set_camera_near_far(common::camera::NEAR, common::camera::FAR);
+                eval.set_camera_fov(common::camera::FOV);
                 eval.set_camera_aspect_ratio(target_w as f32 / target_h as f32);
                 eval.set_color_buffers_hdr(false);
                 eval.set_depth_inverted(false);
@@ -1065,9 +1087,10 @@ fn phase_frame_generation(
                 eval.set_multi_frame(1, 1);
                 eval.set_reset(is_prev);
 
+                imgops::before_ngx(dev, cb);
                 fg.evaluate(cb).expect("[phase 3] FG evaluate");
 
-                // Mark snippet-touched images as fully synchronised
+                // Account for snippet accesses; the next barrier performs synchronization
                 // so subsequent barriers source from a sane state.
                 for img in [
                     &mut depth,
@@ -1076,10 +1099,7 @@ fn phase_frame_generation(
                     &mut output_real,
                     snapshot,
                 ] {
-                    img.current_stage = vk::PipelineStageFlags2::ALL_COMMANDS;
-                    img.current_access =
-                        vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE;
-                    img.current_layout = vk::ImageLayout::GENERAL;
+                    img.after_ngx(true);
                 }
             })
             .unwrap();

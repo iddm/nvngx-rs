@@ -2,16 +2,21 @@
 //!
 //! Renders two real frames of the baboon test image panning to the
 //! right by 32 pixels, then asks DLSS-G to interpolate the in-between
-//! frame. The interpolated PNG should show the baboon at roughly half
+//! frame. At the default 2x multiplier, the PNG should show the baboon at half
 //! that offset; if DLSS-G silently no-ops, the interpolated frame
 //! matches one of the endpoints instead.
 //!
-//! Outputs three PNGs in this directory:
+//! Pass the desired multiplier as the first argument (default: 2):
+//! `cargo run --example frame_generation -- 4`
+//! Each intermediate is evaluated and copied separately. This offscreen demo
+//! does not implement a swapchain or real-time presentation pacing.
+//!
+//! Outputs PNGs in this directory:
 //!   - `prev_real.png`         — frame N (baboon at offset 0)
-//!   - `interpolated.png`      — DLSS-G interpolated output
+//!   - `interpolated.png`      — 2x output (or `interpolated_1.png`, etc. for MFG)
 //!   - `current_real.png`      — frame N+1 (baboon at offset PAN_X)
 //!
-//! Drag the three through any viewer that supports a slideshow / scrub
+//! Drag the images through any viewer that supports a slideshow / scrub
 //! to see motion.
 
 #[path = "../common/mod.rs"]
@@ -35,6 +40,14 @@ const _: () = assert!(
 );
 
 fn main() {
+    let multiplier: u32 = std::env::args()
+        .nth(1)
+        .map_or(2, |arg| arg.parse().expect("multiplier must be an integer"));
+    assert!(
+        multiplier >= 2,
+        "Use a multiplier of at least 2; 1x bypasses FG."
+    );
+    let generated_count = multiplier - 1;
     let required_extensions = nvngx::vk::RequiredExtensions::get().unwrap();
     let mut vulkan_12_features =
         vk::PhysicalDeviceVulkan12Features::default().buffer_device_address(true);
@@ -102,6 +115,10 @@ fn main() {
         fg.multi_frame_count_max() + 1
     );
 
+    assert!(
+        generated_count <= fg.multi_frame_count_max(),
+        "Requested multiplier exceeds this device's FG capability."
+    );
     let mut allocator = vk_mini_init.get_allocator();
 
     // 3) Resources.
@@ -118,7 +135,7 @@ fn main() {
             | vk::ImageUsageFlags::STORAGE,
     );
     // Per-pixel motion vector image. Reset to 0 for frame 1, set to
-    // (PAN_X, 0) for frame 2. R16G16_SFLOAT in pixel space (default).
+    // (-PAN_X, 0) on the moving image for frame 2; background stays at zero.
     let mut mv_img = allocations::create_image_optimal(
         &vk_mini_init.device,
         &mut allocator,
@@ -180,8 +197,7 @@ fn main() {
         .expect("staging mapped")
         .copy_from_slice(baboon_rgba.as_raw());
 
-    // Three readback buffers: prev real frame, interpolated frame,
-    // current real frame.
+    // Separate readbacks preserve both real frames and every generated frame.
     let canvas_byte_len = (canvas_w * canvas_h * 4) as u64;
     let readback_prev = allocations::create_buffer(
         &vk_mini_init.device,
@@ -190,13 +206,17 @@ fn main() {
         vk::BufferUsageFlags::TRANSFER_DST,
         gpu_allocator::MemoryLocation::GpuToCpu,
     );
-    let readback_interp = allocations::create_buffer(
-        &vk_mini_init.device,
-        &mut allocator,
-        canvas_byte_len,
-        vk::BufferUsageFlags::TRANSFER_DST,
-        gpu_allocator::MemoryLocation::GpuToCpu,
-    );
+    let readback_interp: Vec<_> = (0..generated_count)
+        .map(|_| {
+            allocations::create_buffer(
+                &vk_mini_init.device,
+                &mut allocator,
+                canvas_byte_len,
+                vk::BufferUsageFlags::TRANSFER_DST,
+                gpu_allocator::MemoryLocation::GpuToCpu,
+            )
+        })
+        .collect();
     let readback_current = allocations::create_buffer(
         &vk_mini_init.device,
         &mut allocator,
@@ -205,7 +225,33 @@ fn main() {
         gpu_allocator::MemoryLocation::GpuToCpu,
     );
 
-    // 5) Record both DLSS-G evaluates back-to-back into one submission.
+    let mv_pixels: Vec<u8> = (0..canvas_h)
+        .flat_map(|_| {
+            (0..canvas_w).flat_map(|x| {
+                let motion = if (PAN_X as u32..PAN_X as u32 + baboon_w).contains(&x) {
+                    -(PAN_X as f32)
+                } else {
+                    0.0
+                };
+                let x_bytes = half::f16::from_f32(motion).to_le_bytes();
+                [x_bytes[0], x_bytes[1], 0, 0]
+            })
+        })
+        .collect();
+    let mut mv_staging = allocations::create_buffer(
+        &vk_mini_init.device,
+        &mut allocator,
+        canvas_byte_len,
+        vk::BufferUsageFlags::TRANSFER_SRC,
+        gpu_allocator::MemoryLocation::CpuToGpu,
+    );
+    mv_staging
+        .allocation
+        .mapped_slice_mut()
+        .expect("MV staging mapped")[..mv_pixels.len()]
+        .copy_from_slice(&mv_pixels);
+
+    // 5) Prime temporal history, then record the complete generated-frame sequence.
     vk_mini_init
         .record_and_submit(|cb, dev| {
             // Move every resource to GENERAL. Use the all-encompassing
@@ -313,8 +359,10 @@ fn main() {
             eval.set_prev_clip_to_clip(&identity);
             eval.set_jitter_offset(0.0, 0.0);
             eval.set_camera_position([0.0, 0.0, 0.0]);
-            eval.set_camera_vectors([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
-            eval.set_camera_near_far(0.1, 1000.0);
+            eval.set_camera_vectors([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+            eval.set_camera_near_far(0.0, 1.0);
+            eval.set_ortho_projection(true);
+            eval.set_clip_to_lens_clip(&identity);
             eval.set_camera_fov(std::f32::consts::FRAC_PI_2);
             eval.set_camera_aspect_ratio(canvas_w as f32 / canvas_h as f32);
             eval.set_color_buffers_hdr(false);
@@ -323,6 +371,14 @@ fn main() {
             eval.set_multi_frame(1, 1);
             eval.set_reset(true); // first frame: no temporal history yet
 
+            fg.set_backbuffer_frame_id(0);
+            prepare_fg_images(
+                dev,
+                cb,
+                [&mut backbuffer, &mut depth_img, &mut mv_img],
+                [&mut output_interp, &mut output_real],
+            );
+            imgops::before_ngx(dev, cb);
             fg.evaluate(cb).expect("DLSS-G evaluate (frame 1)");
 
             // The snippet records its own internal pipeline barriers
@@ -374,11 +430,15 @@ fn main() {
                 [PAN_X, 0],
                 [baboon_w, baboon_h],
             );
-            // MVs: every pixel moved by (PAN_X, 0) between previous and current.
-            // Background pixels are technically static, but using a uniform
-            // field is the common case for a fully-static-camera pan and is
-            // what DLSS-G expects when there is no per-object information.
-            imgops::clear_color_image(dev, cb, mv_img.image, [PAN_X as f32, 0.0, 0.0, 0.0]);
+            // NGX motion vectors map current pixels back to their previous positions.
+            imgops::copy_buffer_to_image(
+                dev,
+                cb,
+                mv_staging.buffer,
+                mv_img.image,
+                canvas_w,
+                canvas_h,
+            );
 
             // Snapshot the real current-frame backbuffer.
             backbuffer.image_barrier(
@@ -410,41 +470,46 @@ fn main() {
             eval.set_output_real_frame(mk_desc(&output_real, vk::Format::R8G8B8A8_UNORM, true));
             eval.set_reset(false);
 
-            fg.evaluate(cb).expect("DLSS-G evaluate (frame 2)");
-
-            // Mark each image as "snippet just touched it" again.
-            for img in [
-                &mut backbuffer,
-                &mut depth_img,
-                &mut mv_img,
-                &mut output_interp,
-                &mut output_real,
-            ] {
-                img.current_stage = vk::PipelineStageFlags2::ALL_COMMANDS;
-                img.current_access = vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE;
-                img.current_layout = vk::ImageLayout::GENERAL;
+            // Same rendered inputs and frame ID for every generated frame.
+            fg.set_backbuffer_frame_id(1);
+            for (offset, readback) in readback_interp.iter().enumerate() {
+                fg.get_evaluation_parameters_mut()
+                    .set_frame_generation_multiplier(multiplier, offset as u32 + 1)
+                    .expect("valid multiplier/index");
+                prepare_fg_images(
+                    dev,
+                    cb,
+                    [&mut backbuffer, &mut depth_img, &mut mv_img],
+                    [&mut output_interp, &mut output_real],
+                );
+                imgops::before_ngx(dev, cb);
+                fg.evaluate(cb).expect("DLSS-G evaluate (frame 2)");
+                for img in [&mut backbuffer, &mut depth_img, &mut mv_img] {
+                    img.after_ngx(false);
+                }
+                output_interp.after_ngx(true);
+                output_real.after_ngx(true);
+                // Preserve this intermediate before the next evaluation reuses the image.
+                output_interp.image_barrier(
+                    dev,
+                    cb,
+                    vk::PipelineStageFlags2::COPY,
+                    vk::AccessFlags2::TRANSFER_READ,
+                    vk::ImageLayout::GENERAL,
+                );
+                imgops::copy_image_to_buffer(
+                    dev,
+                    cb,
+                    output_interp.image,
+                    readback.buffer,
+                    canvas_w,
+                    canvas_h,
+                );
             }
-
-            // Read back the interpolated frame.
-            output_interp.image_barrier(
-                dev,
-                cb,
-                vk::PipelineStageFlags2::CLEAR | vk::PipelineStageFlags2::COPY,
-                vk::AccessFlags2::TRANSFER_READ,
-                vk::ImageLayout::GENERAL,
-            );
-            imgops::copy_image_to_buffer(
-                dev,
-                cb,
-                output_interp.image,
-                readback_interp.buffer,
-                canvas_w,
-                canvas_h,
-            );
         })
         .unwrap();
 
-    // 6) Save all three PNGs.
+    // 6) Save both real frames and every generated frame.
     let example_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/frame_generation");
     let save = |buf: &allocations::BufferAllocation, name: &str| {
         let mapped = buf.allocation.mapped_slice().expect("readback mapped");
@@ -459,24 +524,58 @@ fn main() {
         .unwrap_or_else(|_| panic!("save {name}"));
     };
     save(&readback_prev, "prev_real.png");
-    save(&readback_interp, "interpolated.png");
+    for (offset, readback) in readback_interp.iter().enumerate() {
+        let name = if multiplier == 2 {
+            "interpolated.png".to_owned()
+        } else {
+            format!("interpolated_{}.png", offset + 1)
+        };
+        save(readback, &name);
+    }
     save(&readback_current, "current_real.png");
 
     println!(
-        "DLSS-G demo complete. Wrote prev_real.png / interpolated.png / current_real.png \
-         to {example_dir}. The baboon moves from x=0 → x={PAN_X}; the interpolated \
-         frame should show it near x={}.",
-        PAN_X / 2,
+        "DLSS-G {multiplier}x demo complete: {generated_count} generated PNGs in {example_dir}. Expected offsets: PAN_X * index / multiplier."
     );
 
     // 7) Cleanup
     allocations::destroy_buffer(&vk_mini_init.device, &mut allocator, staging);
     allocations::destroy_buffer(&vk_mini_init.device, &mut allocator, readback_prev);
-    allocations::destroy_buffer(&vk_mini_init.device, &mut allocator, readback_interp);
+    for readback in readback_interp {
+        allocations::destroy_buffer(&vk_mini_init.device, &mut allocator, readback);
+    }
+    allocations::destroy_buffer(&vk_mini_init.device, &mut allocator, mv_staging);
     allocations::destroy_buffer(&vk_mini_init.device, &mut allocator, readback_current);
     allocations::destroy_image(&vk_mini_init.device, &mut allocator, backbuffer);
     allocations::destroy_image(&vk_mini_init.device, &mut allocator, mv_img);
     allocations::destroy_image(&vk_mini_init.device, &mut allocator, depth_img);
     allocations::destroy_image(&vk_mini_init.device, &mut allocator, output_interp);
     allocations::destroy_image(&vk_mini_init.device, &mut allocator, output_real);
+}
+
+/// Synchronize caller writes/previous evaluations and prepare every FG resource.
+fn prepare_fg_images(
+    dev: &ash::Device,
+    cb: vk::CommandBuffer,
+    inputs: [&mut allocations::ImageAllocation; 3],
+    outputs: [&mut allocations::ImageAllocation; 2],
+) {
+    for image in inputs {
+        image.image_barrier(
+            dev,
+            cb,
+            vk::PipelineStageFlags2::ALL_COMMANDS,
+            vk::AccessFlags2::MEMORY_READ,
+            vk::ImageLayout::GENERAL,
+        );
+    }
+    for image in outputs {
+        image.image_barrier(
+            dev,
+            cb,
+            vk::PipelineStageFlags2::ALL_COMMANDS,
+            vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
+            vk::ImageLayout::GENERAL,
+        );
+    }
 }

@@ -89,78 +89,75 @@ impl RayReconstructionCreateParameters {
 /// The Ray Reconstruction evaluation parameters.
 ///
 /// Similar to [`nvngx_sys::NVSDK_NGX_VK_DLSSD_Eval_Params`]. Pointers
-/// inside the underlying eval struct refer back to the resources
-/// owned by this struct, so it must not be moved between
-/// [`Self::set_*`](RayReconstructionEvaluationParameters::set_color_input)
-/// calls and the matching evaluate call.
-#[derive(Debug)]
+/// inside the underlying eval struct are refreshed immediately before evaluation,
+/// so this object may be moved after setting resources. Vulkan resources themselves
+/// remain owned by the caller and must outlive GPU execution.
+#[derive(Debug, Default)]
 pub struct RayReconstructionEvaluationParameters {
     /// The vulkan resource which is an input to the evaluation
     /// parameters (for the upscaling).
-    pub(crate) input_color_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) input_color_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The vulkan resource which is the output of the evaluation,
     /// so the upscaled image.
-    pub(crate) output_color_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) output_color_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The depth buffer.
-    pub(crate) depth_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) depth_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The motion vectors.
-    pub(crate) motion_vectors_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) motion_vectors_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The diffuse albedo.
-    pub(crate) diffuse_albedo_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) diffuse_albedo_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The specular albedo.
-    pub(crate) specular_albedo_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) specular_albedo_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The normals.
-    pub(crate) normals_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) normals_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The roughness.
-    pub(crate) roughness_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) roughness_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The alpha channel.
-    pub(crate) alpha_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) alpha_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The output alpha channel.
-    pub(crate) output_alpha_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) output_alpha_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The transparency mask.
-    pub(crate) transparency_mask_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) transparency_mask_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The exposure texture.
-    pub(crate) exposure_texture_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) exposure_texture_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Mask used to bias the current color contribution per pixel.
-    pub(crate) bias_current_color_mask_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) bias_current_color_mask_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The diffuse hit distance.
-    pub(crate) diffuse_hit_distance_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) diffuse_hit_distance_resource: Option<NVSDK_NGX_Resource_VK>,
     /// The specular hit distance.
-    pub(crate) specular_hit_distance_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) specular_hit_distance_resource: Option<NVSDK_NGX_Resource_VK>,
     /// 3D motion vectors (when supplying full 3D MVs).
-    pub(crate) motion_vectors_3d_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) motion_vectors_3d_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Mask flagging pixels that contain particles.
-    pub(crate) is_particle_mask_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) is_particle_mask_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Mask covering pixels with animated textures.
-    pub(crate) animated_texture_mask_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) animated_texture_mask_resource: Option<NVSDK_NGX_Resource_VK>,
     /// High-resolution depth buffer.
-    pub(crate) depth_high_res_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) depth_high_res_resource: Option<NVSDK_NGX_Resource_VK>,
     /// View-space position buffer.
-    pub(crate) position_view_space_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) position_view_space_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Ray-tracing hit distance buffer.
-    pub(crate) ray_tracing_hit_distance_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) ray_tracing_hit_distance_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Motion vectors of reflected objects (mirrors etc.).
-    pub(crate) motion_vectors_reflections_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) motion_vectors_reflections_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Optional transparency layer color.
-    pub(crate) transparency_layer_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) transparency_layer_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Optional transparency layer opacity.
-    pub(crate) transparency_layer_opacity_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) transparency_layer_opacity_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Optional transparency layer motion vectors.
-    pub(crate) transparency_layer_mvecs_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) transparency_layer_mvecs_resource: Option<NVSDK_NGX_Resource_VK>,
     /// Optional disocclusion mask.
-    pub(crate) disocclusion_mask_resource: NVSDK_NGX_Resource_VK,
+    pub(crate) disocclusion_mask_resource: Option<NVSDK_NGX_Resource_VK>,
+
+    // Owned copies avoid borrowing the caller's matrix storage across frames.
+    world_to_view_matrix: Option<[[f32; 4]; 4]>,
+    view_to_clip_matrix: Option<[[f32; 4]; 4]>,
 
     /// This member isn't visible, as it shouldn't be managed by
     /// the user of this struct. Instead, this struct provides an
     /// interface that populates this object and keeps it well-
     /// maintained.
     pub(crate) parameters: NVSDK_NGX_VK_DLSSD_Eval_Params,
-}
-
-impl Default for RayReconstructionEvaluationParameters {
-    fn default() -> Self {
-        unsafe { std::mem::zeroed() }
-    }
 }
 
 impl RayReconstructionEvaluationParameters {
@@ -171,14 +168,12 @@ impl RayReconstructionEvaluationParameters {
 
     /// Sets the color input parameter (the image to upscale).
     pub fn set_color_input(&mut self, description: VkImageResourceDescription) {
-        self.input_color_resource = description.into();
-        self.parameters.pInColor = std::ptr::addr_of_mut!(self.input_color_resource);
+        self.input_color_resource = Some(description.into());
     }
 
     /// Sets the color output (the upscaled image) information.
     pub fn set_color_output(&mut self, description: VkImageResourceDescription) {
-        self.output_color_resource = description.into();
-        self.parameters.pInOutput = std::ptr::addr_of_mut!(self.output_color_resource);
+        self.output_color_resource = Some(description.into());
     }
 
     /// Sets the motion vectors.
@@ -192,165 +187,141 @@ impl RayReconstructionEvaluationParameters {
         // 1.0f32 means no scaling (they are already in the pixel space).
         const DEFAULT_SCALING: [f32; 2] = [1.0f32, 1.0f32];
 
-        self.motion_vectors_resource = description.into();
+        self.motion_vectors_resource = Some(description.into());
         let scales = scale.unwrap_or(DEFAULT_SCALING);
-        self.parameters.pInMotionVectors = std::ptr::addr_of_mut!(self.motion_vectors_resource);
         self.parameters.InMVScaleX = scales[0];
         self.parameters.InMVScaleY = scales[1];
     }
 
     /// Sets the depth buffer.
     pub fn set_depth_buffer(&mut self, description: VkImageResourceDescription) {
-        self.depth_resource = description.into();
-        self.parameters.pInDepth = std::ptr::addr_of_mut!(self.depth_resource);
+        self.depth_resource = Some(description.into());
     }
 
     /// Sets the diffuse albedo.
     pub fn set_diffuse_albedo(&mut self, description: VkImageResourceDescription) {
-        self.diffuse_albedo_resource = description.into();
-        self.parameters.pInDiffuseAlbedo = std::ptr::addr_of_mut!(self.diffuse_albedo_resource);
+        self.diffuse_albedo_resource = Some(description.into());
     }
 
     /// Sets the specular albedo.
     pub fn set_specular_albedo(&mut self, description: VkImageResourceDescription) {
-        self.specular_albedo_resource = description.into();
-        self.parameters.pInSpecularAlbedo = std::ptr::addr_of_mut!(self.specular_albedo_resource);
+        self.specular_albedo_resource = Some(description.into());
     }
 
     /// Sets the normals.
     pub fn set_normals(&mut self, description: VkImageResourceDescription) {
-        self.normals_resource = description.into();
-        self.parameters.pInNormals = std::ptr::addr_of_mut!(self.normals_resource);
+        self.normals_resource = Some(description.into());
     }
 
     /// Sets the roughness.
     pub fn set_roughness(&mut self, description: VkImageResourceDescription) {
-        self.roughness_resource = description.into();
-        self.parameters.pInRoughness = std::ptr::addr_of_mut!(self.roughness_resource);
+        self.roughness_resource = Some(description.into());
     }
 
     /// Sets the alpha channel.
     pub fn set_alpha(&mut self, description: VkImageResourceDescription) {
-        self.alpha_resource = description.into();
-        self.parameters.pInAlpha = std::ptr::addr_of_mut!(self.alpha_resource);
+        self.alpha_resource = Some(description.into());
     }
 
     /// Sets the output alpha channel.
     pub fn set_output_alpha(&mut self, description: VkImageResourceDescription) {
-        self.output_alpha_resource = description.into();
-        self.parameters.pInOutputAlpha = std::ptr::addr_of_mut!(self.output_alpha_resource);
+        self.output_alpha_resource = Some(description.into());
     }
 
     /// Sets the transparency mask.
     pub fn set_transparency_mask(&mut self, description: VkImageResourceDescription) {
-        self.transparency_mask_resource = description.into();
-        self.parameters.pInTransparencyMask =
-            std::ptr::addr_of_mut!(self.transparency_mask_resource);
+        self.transparency_mask_resource = Some(description.into());
     }
 
     /// Sets the exposure texture.
     pub fn set_exposure_texture(&mut self, description: VkImageResourceDescription) {
-        self.exposure_texture_resource = description.into();
-        self.parameters.pInExposureTexture = std::ptr::addr_of_mut!(self.exposure_texture_resource);
+        self.exposure_texture_resource = Some(description.into());
     }
 
     /// Sets the diffuse hit distance.
     pub fn set_diffuse_hit_distance(&mut self, description: VkImageResourceDescription) {
-        self.diffuse_hit_distance_resource = description.into();
-        self.parameters.pInDiffuseHitDistance =
-            std::ptr::addr_of_mut!(self.diffuse_hit_distance_resource);
+        self.diffuse_hit_distance_resource = Some(description.into());
     }
 
     /// Sets the specular hit distance.
     pub fn set_specular_hit_distance(&mut self, description: VkImageResourceDescription) {
-        self.specular_hit_distance_resource = description.into();
-        self.parameters.pInSpecularHitDistance =
-            std::ptr::addr_of_mut!(self.specular_hit_distance_resource);
+        self.specular_hit_distance_resource = Some(description.into());
+    }
+
+    /// Sets the world-to-view matrix. Required with specular hit
+    /// distances when reflection motion vectors are not supplied.
+    /// Use row-major storage and row vectors (`position * matrix`).
+    pub fn set_world_to_view_matrix(&mut self, matrix: &[[f32; 4]; 4]) {
+        self.world_to_view_matrix = Some(*matrix);
+    }
+
+    /// Sets the view-to-clip matrix, using row-major storage and
+    /// row vectors (`position * matrix`). See [`Self::set_world_to_view_matrix`].
+    pub fn set_view_to_clip_matrix(&mut self, matrix: &[[f32; 4]; 4]) {
+        self.view_to_clip_matrix = Some(*matrix);
     }
 
     /// Sets the bias-current-color mask.
     pub fn set_bias_current_color_mask(&mut self, description: VkImageResourceDescription) {
-        self.bias_current_color_mask_resource = description.into();
-        self.parameters.pInBiasCurrentColorMask =
-            std::ptr::addr_of_mut!(self.bias_current_color_mask_resource);
+        self.bias_current_color_mask_resource = Some(description.into());
     }
 
     /// Sets the 3D motion vectors resource. (Method spelling
     /// matches the existing [`Self::set_motions_vectors`].)
     pub fn set_motions_vectors_3d(&mut self, description: VkImageResourceDescription) {
-        self.motion_vectors_3d_resource = description.into();
-        self.parameters.pInMotionVectors3D =
-            std::ptr::addr_of_mut!(self.motion_vectors_3d_resource);
+        self.motion_vectors_3d_resource = Some(description.into());
     }
 
     /// Sets the particle-mask resource.
     pub fn set_is_particle_mask(&mut self, description: VkImageResourceDescription) {
-        self.is_particle_mask_resource = description.into();
-        self.parameters.pInIsParticleMask = std::ptr::addr_of_mut!(self.is_particle_mask_resource);
+        self.is_particle_mask_resource = Some(description.into());
     }
 
     /// Sets the animated-texture mask resource.
     pub fn set_animated_texture_mask(&mut self, description: VkImageResourceDescription) {
-        self.animated_texture_mask_resource = description.into();
-        self.parameters.pInAnimatedTextureMask =
-            std::ptr::addr_of_mut!(self.animated_texture_mask_resource);
+        self.animated_texture_mask_resource = Some(description.into());
     }
 
     /// Sets the high-resolution depth resource.
     pub fn set_depth_high_res(&mut self, description: VkImageResourceDescription) {
-        self.depth_high_res_resource = description.into();
-        self.parameters.pInDepthHighRes = std::ptr::addr_of_mut!(self.depth_high_res_resource);
+        self.depth_high_res_resource = Some(description.into());
     }
 
     /// Sets the view-space position resource.
     pub fn set_position_view_space(&mut self, description: VkImageResourceDescription) {
-        self.position_view_space_resource = description.into();
-        self.parameters.pInPositionViewSpace =
-            std::ptr::addr_of_mut!(self.position_view_space_resource);
+        self.position_view_space_resource = Some(description.into());
     }
 
     /// Sets the ray-tracing hit-distance resource (per-effect noise
     /// approximation).
     pub fn set_ray_tracing_hit_distance(&mut self, description: VkImageResourceDescription) {
-        self.ray_tracing_hit_distance_resource = description.into();
-        self.parameters.pInRayTracingHitDistance =
-            std::ptr::addr_of_mut!(self.ray_tracing_hit_distance_resource);
+        self.ray_tracing_hit_distance_resource = Some(description.into());
     }
 
     /// Sets the motion vectors of reflected objects. (Method
     /// spelling matches the existing [`Self::set_motions_vectors`].)
     pub fn set_motions_vectors_reflections(&mut self, description: VkImageResourceDescription) {
-        self.motion_vectors_reflections_resource = description.into();
-        self.parameters.pInMotionVectorsReflections =
-            std::ptr::addr_of_mut!(self.motion_vectors_reflections_resource);
+        self.motion_vectors_reflections_resource = Some(description.into());
     }
 
     /// Sets the optional transparency-layer color resource.
     pub fn set_transparency_layer(&mut self, description: VkImageResourceDescription) {
-        self.transparency_layer_resource = description.into();
-        self.parameters.pInTransparencyLayer =
-            std::ptr::addr_of_mut!(self.transparency_layer_resource);
+        self.transparency_layer_resource = Some(description.into());
     }
 
     /// Sets the optional transparency-layer opacity resource.
     pub fn set_transparency_layer_opacity(&mut self, description: VkImageResourceDescription) {
-        self.transparency_layer_opacity_resource = description.into();
-        self.parameters.pInTransparencyLayerOpacity =
-            std::ptr::addr_of_mut!(self.transparency_layer_opacity_resource);
+        self.transparency_layer_opacity_resource = Some(description.into());
     }
 
     /// Sets the optional transparency-layer motion vectors resource.
     pub fn set_transparency_layer_mvecs(&mut self, description: VkImageResourceDescription) {
-        self.transparency_layer_mvecs_resource = description.into();
-        self.parameters.pInTransparencyLayerMvecs =
-            std::ptr::addr_of_mut!(self.transparency_layer_mvecs_resource);
+        self.transparency_layer_mvecs_resource = Some(description.into());
     }
 
     /// Sets the optional disocclusion-mask resource.
     pub fn set_disocclusion_mask(&mut self, description: VkImageResourceDescription) {
-        self.disocclusion_mask_resource = description.into();
-        self.parameters.pInDisocclusionMask =
-            std::ptr::addr_of_mut!(self.disocclusion_mask_resource);
+        self.disocclusion_mask_resource = Some(description.into());
     }
 
     /// Sets the pre-exposure value. Defaults to `1.0` if set to `0.0`.
@@ -489,6 +460,119 @@ impl RayReconstructionEvaluationParameters {
     pub(crate) fn get_rr_evaluation_parameters(
         &mut self,
     ) -> *mut nvngx_sys::NVSDK_NGX_VK_DLSSD_Eval_Params {
+        self.parameters.pInWorldToViewMatrix = self
+            .world_to_view_matrix
+            .as_mut()
+            .map_or(std::ptr::null_mut(), |matrix| matrix.as_mut_ptr().cast());
+        self.parameters.pInViewToClipMatrix = self
+            .view_to_clip_matrix
+            .as_mut()
+            .map_or(std::ptr::null_mut(), |matrix| matrix.as_mut_ptr().cast());
+        // Rebuild pointers only at the call boundary: moving this owner is safe.
+        self.parameters.pInColor = self
+            .input_color_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInOutput = self
+            .output_color_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInMotionVectors = self
+            .motion_vectors_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInDepth = self
+            .depth_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInDiffuseAlbedo = self
+            .diffuse_albedo_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInSpecularAlbedo = self
+            .specular_albedo_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInNormals = self
+            .normals_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInRoughness = self
+            .roughness_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInAlpha = self
+            .alpha_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInOutputAlpha = self
+            .output_alpha_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInTransparencyMask = self
+            .transparency_mask_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInExposureTexture = self
+            .exposure_texture_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInDiffuseHitDistance = self
+            .diffuse_hit_distance_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInSpecularHitDistance = self
+            .specular_hit_distance_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInBiasCurrentColorMask = self
+            .bias_current_color_mask_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInMotionVectors3D = self
+            .motion_vectors_3d_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInIsParticleMask = self
+            .is_particle_mask_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInAnimatedTextureMask = self
+            .animated_texture_mask_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInDepthHighRes = self
+            .depth_high_res_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInPositionViewSpace = self
+            .position_view_space_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInRayTracingHitDistance = self
+            .ray_tracing_hit_distance_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInMotionVectorsReflections = self
+            .motion_vectors_reflections_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInTransparencyLayer = self
+            .transparency_layer_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInTransparencyLayerOpacity = self
+            .transparency_layer_opacity_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInTransparencyLayerMvecs = self
+            .transparency_layer_mvecs_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
+        self.parameters.pInDisocclusionMask = self
+            .disocclusion_mask_resource
+            .as_mut()
+            .map_or(std::ptr::null_mut(), std::ptr::from_mut);
         std::ptr::addr_of_mut!(self.parameters)
     }
 
@@ -588,7 +672,14 @@ impl RayReconstructionFeature {
     }
 
     /// Evaluates the feature.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, recording nothing, when specular hit distances are set
+    /// without reflection motion vectors and without both the world-to-view and
+    /// view-to-clip matrices, or when NGX's evaluation fails.
     pub fn evaluate(&mut self, command_buffer: vk::CommandBuffer) -> Result {
+        self.parameters.validate_specular_inputs()?;
         Result::from(unsafe {
             nvngx_sys::HELPERS_NGX_VULKAN_EVALUATE_DLSSD_EXT(
                 command_buffer,
@@ -597,5 +688,83 @@ impl RayReconstructionFeature {
                 self.parameters.get_rr_evaluation_parameters(),
             )
         })
+    }
+}
+
+impl RayReconstructionEvaluationParameters {
+    fn validate_specular_inputs(&self) -> Result {
+        if self.specular_hit_distance_resource.is_some()
+            && self.motion_vectors_reflections_resource.is_none()
+            && (self.world_to_view_matrix.is_none() || self.view_to_clip_matrix.is_none())
+        {
+            return Err(nvngx_sys::Error::Other(
+                "RR specular hit distances require world-to-view and view-to-clip matrices when reflection motion vectors are absent.".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moved_resources_and_owned_matrices_remain_valid() {
+        let mut params = RayReconstructionEvaluationParameters::new();
+        params.set_color_input(VkImageResourceDescription {
+            width: 1280,
+            ..Default::default()
+        });
+        params.set_specular_hit_distance(VkImageResourceDescription::default());
+        let mut matrix = [[1.0; 4]; 4];
+        params.set_world_to_view_matrix(&matrix);
+        params.set_view_to_clip_matrix(&matrix);
+        matrix[0][0] = 9.0;
+        params.get_rr_evaluation_parameters();
+        let mut moved = Box::new(params);
+        moved.validate_specular_inputs().unwrap();
+        let eval = unsafe { &*moved.get_rr_evaluation_parameters() };
+        assert_eq!(
+            eval.pInColor.cast_const(),
+            std::ptr::from_ref(moved.input_color_resource.as_ref().unwrap())
+        );
+        assert_eq!(
+            eval.pInSpecularHitDistance.cast_const(),
+            std::ptr::from_ref(moved.specular_hit_distance_resource.as_ref().unwrap())
+        );
+        assert_eq!(
+            eval.pInWorldToViewMatrix.cast_const(),
+            moved.world_to_view_matrix.as_ref().unwrap().as_ptr().cast()
+        );
+        assert_eq!(
+            eval.pInViewToClipMatrix.cast_const(),
+            moved.view_to_clip_matrix.as_ref().unwrap().as_ptr().cast()
+        );
+        // SAFETY: Both pointers were rebuilt from the live owner above.
+        assert_eq!(unsafe { *eval.pInWorldToViewMatrix }, 1.0);
+        assert_eq!(
+            unsafe { (*eval.pInColor).Resource.ImageViewInfo.as_ref().Width },
+            1280
+        );
+        assert!(eval.pInMotionVectorsReflections.is_null());
+        assert!(eval.pInTransparencyLayer.is_null());
+        assert_eq!(matrix[0][0], 9.0);
+    }
+
+    #[test]
+    fn specular_hit_distances_require_matrices_unless_reflection_motion_is_supplied() {
+        let mut params = RayReconstructionEvaluationParameters::new();
+        params.validate_specular_inputs().unwrap();
+        params.set_specular_hit_distance(VkImageResourceDescription::default());
+        assert!(params.validate_specular_inputs().is_err());
+        params.set_world_to_view_matrix(&[[0.0; 4]; 4]);
+        assert!(params.validate_specular_inputs().is_err());
+        params.set_view_to_clip_matrix(&[[0.0; 4]; 4]);
+        params.validate_specular_inputs().unwrap();
+        let mut explicit_motion = RayReconstructionEvaluationParameters::new();
+        explicit_motion.set_specular_hit_distance(VkImageResourceDescription::default());
+        explicit_motion.set_motions_vectors_reflections(VkImageResourceDescription::default());
+        explicit_motion.validate_specular_inputs().unwrap();
     }
 }

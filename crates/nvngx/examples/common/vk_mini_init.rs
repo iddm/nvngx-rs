@@ -206,6 +206,20 @@ impl VkMiniInit {
 
         record(cb, &self.device);
 
+        // Make readback writes available to the host before the wait below.
+        // Waiting for completion alone does not replace a memory dependency.
+        let host_read = vk::MemoryBarrier2::default()
+            .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+            .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
+            .dst_stage_mask(vk::PipelineStageFlags2::HOST)
+            .dst_access_mask(vk::AccessFlags2::HOST_READ);
+        unsafe {
+            self.device.cmd_pipeline_barrier2(
+                cb,
+                &vk::DependencyInfo::default().memory_barriers(std::slice::from_ref(&host_read)),
+            );
+        }
+
         unsafe { self.device.end_command_buffer(cb) }?;
         let submit_info = vk::SubmitInfo::default().command_buffers(std::slice::from_ref(&cb));
         unsafe {

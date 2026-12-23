@@ -1,6 +1,6 @@
 //! Rust implementations of the NGX Vulkan SDK helpers.
 //!
-//! Parameter names and behavior follow DLSS 310.9.1.
+//! Parameter names and behavior follow DLSS 310.9.16.
 
 use crate::*;
 use NVSDK_NGX_Result::*;
@@ -492,6 +492,11 @@ pub unsafe fn HELPERS_NGX_VULKAN_CREATE_DLSSG(
         set!(pInParams, UI, NVSDK_NGX_DLSSG_Parameter_Width => p.Width);
         set!(pInParams, UI, NVSDK_NGX_DLSSG_Parameter_Height => p.Height);
         set!(pInParams, UI, NVSDK_NGX_DLSSG_Parameter_BackbufferFormat => p.NativeBackbufferFormat);
+        // The Vulkan SDK helper omits these fields; the D3D12 helper and
+        // FG programming guide specify them for both graphics APIs.
+        set!(pInParams, UI, NVSDK_NGX_DLSSG_Parameter_InternalWidth => p.RenderWidth);
+        set!(pInParams, UI, NVSDK_NGX_DLSSG_Parameter_InternalHeight => p.RenderHeight);
+        set!(pInParams, UI, NVSDK_NGX_DLSSG_Parameter_DynamicResolution => p.DynamicResolutionScaling);
         NVSDK_NGX_VULKAN_CreateFeature(
             InCmdList,
             NVSDK_NGX_Feature::NVSDK_NGX_Feature_FrameGeneration,

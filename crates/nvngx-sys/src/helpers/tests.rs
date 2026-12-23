@@ -249,7 +249,9 @@ fn frame_generation_uses_feature_specific_dimensions() {
         Width: 1920,
         Height: 1080,
         NativeBackbufferFormat: 97,
-        ..Default::default()
+        RenderWidth: 1280,
+        RenderHeight: 720,
+        DynamicResolutionScaling: true,
     };
     unsafe {
         HELPERS_NGX_VULKAN_CREATE_DLSSG(
@@ -279,6 +281,34 @@ fn frame_generation_uses_feature_specific_dimensions() {
     );
     assert!(params.get(NVSDK_NGX_Parameter_Width).is_none());
     assert!(params.get(NVSDK_NGX_Parameter_Height).is_none());
+    assert_eq!(
+        params.get(NVSDK_NGX_DLSSG_Parameter_InternalWidth),
+        Some(&Value::Uint(1280))
+    );
+    assert_eq!(
+        params.get(NVSDK_NGX_DLSSG_Parameter_InternalHeight),
+        Some(&Value::Uint(720))
+    );
+    assert_eq!(
+        params.get(NVSDK_NGX_DLSSG_Parameter_DynamicResolution),
+        Some(&Value::Uint(1))
+    );
+    // Reusing the map must also clear a previously enabled dynamic-resolution flag.
+    create.DynamicResolutionScaling = false;
+    unsafe {
+        HELPERS_NGX_VULKAN_CREATE_DLSSG(
+            VkCommandBuffer::null(),
+            1,
+            1,
+            &mut null_mut(),
+            params.ptr(),
+            &mut create,
+        );
+    }
+    assert_eq!(
+        params.get(NVSDK_NGX_DLSSG_Parameter_DynamicResolution),
+        Some(&Value::Uint(0))
+    );
 }
 
 #[test]

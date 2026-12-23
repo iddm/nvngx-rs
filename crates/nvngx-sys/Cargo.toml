@@ -12,7 +12,10 @@ repository = "https://github.com/iddm/nvngx-rs"
 
 include = [
     "/DLSS/lib/Windows_x86_64/x64/", # TODO: Skip _dbg variant?
+    "/DLSS/lib/Windows_aarch64/*.lib",
+    "/DLSS/lib/Windows_arm64ec/*.lib",
     "/DLSS/lib/Linux_x86_64/libnvsdk_ngx.a",
+    "/DLSS/lib/Linux_aarch64/libnvsdk_ngx.a",
     "/DLSS/include/", # Only needed for opt-in binding regeneration
     "/src/",
     "/build.rs",

@@ -1,9 +1,8 @@
 // Target-resolution depth + motion-vector pass for DLSS-G.
 //
-// DLSS-G expects depth and MVs at the same resolution as the
-// backbuffer (= upscaled DLSS-RR output). The render-resolution
-// outputs `scene_restir.wgsl` produces are too small. Re-trace the
-// scene at target resolution but write only depth and MVs.
+// This demo chooses full-resolution depth/MVs. FG also accepts render-resolution
+// inputs when RenderWidth/RenderHeight are set at creation. Re-tracing here keeps
+// this pass independent of phase 2's released G-buffer resources.
 
 @group(0) @binding(0) var depth_out: texture_storage_2d<r32float, write>;
 @group(0) @binding(1) var mv_out: texture_storage_2d<rg16float, write>;
@@ -139,12 +138,15 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var mv: vec2<f32> = vec2<f32>(0.0, 0.0);
 
     if (h.hit) {
-        depth = clamp(h.t / 25.0, 0.0, 1.0);
+        // Hardware depth matching common::camera's positive-Z perspective matrix.
+        let view_z = dot(h.pos - cam.pos, cam.fwd);
+        depth = clamp(1000.0 / (1000.0 - 0.1) * (1.0 - 0.1 / view_z), 0.0, 1.0);
         let cur_screen = vec2<f32>(uv.x * size_f.x, uv.y * size_f.y);
         let prev_screen = project(h.pos, cam_prev, size_f);
-        if (prev_screen.x >= 0.0) {
-            mv = cur_screen - prev_screen;
-        }
+        mv = prev_screen - cur_screen;
+    } else {
+        mv = project(cam_prev.pos + rd, cam_prev, size_f)
+           - project(cam.pos + rd, cam, size_f);
     }
 
     textureStore(depth_out, coord, vec4<f32>(depth, 0.0, 0.0, 0.0));

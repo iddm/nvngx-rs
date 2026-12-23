@@ -7,7 +7,7 @@
 
 Rust ABI bindings and Vulkan helpers for NVIDIA NGX.
 
-The DLSS version used by this crate: [`310.9.1`](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.1).
+The DLSS version used by this crate: [`310.9.16`](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16).
 
 Normal builds use checked-in bindings and Rust helpers. They require no C/C++
 compiler, libclang, Vulkan headers, or Vulkan SDK. The build script links the

@@ -7,7 +7,7 @@
 
 A Rust wrapper over the NVIDIA NGX library.
 
-The DLSS version used by this crate: [`310.9.1`](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.1).
+The DLSS version used by this crate: [`310.9.16`](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16).
 
 ## Supported features
 
@@ -25,16 +25,19 @@ Rust 1.89 for both crates and the examples. Both crates use edition 2024.
 
 ## Platform support
 
-As of writing NVIDIA only distributes Linux (under `glibc`) and Windows libraries for the `x86_64` architecture.  Use the following `cfg()`-conditional to ensure that this crate and your code only compile under those conditions, and implement a fallback otherwise:
+As of writing NVIDIA distributes Linux (under `glibc`) libraries for the `x86_64` and `aarch64` architectures, and Windows libraries for `x86_64`, `aarch64` and `arm64ec`.  Use the following `cfg()`-conditional to ensure that this crate and your code only compile under those conditions, and implement a fallback otherwise:
 
 ```rust
-cfg(all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux")))
+cfg(any(
+    all(any(target_arch = "x86_64", target_arch = "aarch64"), any(target_os = "windows", target_os = "linux")),
+    all(target_arch = "arm64ec", target_os = "windows"),
+))
 ```
 
 Such as in a `Cargo.toml`:
 
 ```toml
-[target.'cfg(all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux")))'.dependencies]
+[target.'cfg(any(all(any(target_arch = "x86_64", target_arch = "aarch64"), any(target_os = "windows", target_os = "linux")), all(target_arch = "arm64ec", target_os = "windows")))'.dependencies]
 nvngx = "current.version"
 ```
 
@@ -179,7 +182,7 @@ The repository ships five runnable examples under [crates/nvngx/examples/](crate
 - **Driver:** a recent enough version for the requested feature. Each `supports_*()`
   call reports the minimum driver version when out of date, e.g.
   `Frame Generation feature requires a driver update. ... should be higher or equal to X.Y`.
-- **OS / arch:** `x86_64` Linux (`glibc`) or Windows (see [Platform support](#platform-support)).
+- **OS / arch:** `x86_64` or `aarch64` Linux (`glibc`), or `x86_64`, `aarch64` or `arm64ec` Windows (see [Platform support](#platform-support)).
 
 ### Build prerequisites
 
@@ -206,14 +209,47 @@ DLSS 310.9.1 replaces the old frame-generation no-post-processing color input
 with a single-channel UI alpha input. Use `set_ui_alpha` for that new input;
 the removed `set_no_post_processing_color` API has no equivalent in this SDK.
 
+### Frame generation multipliers and resource inputs
+
+`FrameGenerationEvaluationParameters::set_frame_generation_multiplier(M, index)`
+selects Mx output. The generated-frame count is M - 1: 4x means three evaluations
+with indices 1, 2, and 3, in that order. The existing `set_multi_frame(count, index)`
+accepts the intermediate count directly. For 1x, bypass FG instead of passing zero.
+`evaluate` checks the count against `multi_frame_count_max()` and rejects skipped
+indices or a count change during an unfinished sequence. Reset at index 1 can
+abandon an unfinished sequence.
+
+Keep rendered-frame inputs and the backbuffer frame ID unchanged throughout each
+sequence. Copy or present each generated output before the next call overwrites it,
+and synchronize all Vulkan accesses. Then present the real frame. Presentation and
+even frame pacing belong to the application; NGX only records generation work.
+Run `cargo run --example frame_generation -- 4` to save all three intermediates on
+a device supporting 4x. The default is 2x. The combined example still demonstrates 2x.
+
+FG/RR parameter objects may be moved after their resources are set: SDK pointers
+are refreshed at evaluation. This does not transfer ownership of Vulkan images or
+buffers; those must remain alive until the GPU finishes using them.
+
+For RR specular-hit-distance inputs, set both `set_world_to_view_matrix` and
+`set_view_to_clip_matrix`, unless supplying explicit reflection motion vectors.
+These setters copy unjittered matrices in row-major order for row-vector
+multiplication (`position * matrix`). RR normals are signed unit vectors; linear
+depth is view-space Z. Motion vectors map current pixels to previous positions.
+
+`set_output_disable_interpolation` now accepts a `VkBufferResourceDescription`
+and returns `Result`. Supply a writable buffer of at least four bytes; an image
+description is no longer accepted. NGX writes a nonzero first byte when the
+generated output should not be presented. Synchronize GPU writes before reading it.
+
 ### Runtime requirements
 
 At runtime DLSS dynamically loads the per-feature snippet shared libraries from
 `crates/nvngx-sys/DLSS/lib/`:
 
 - Linux: `libnvidia-ngx-dlss.so.<ver>`, `libnvidia-ngx-dlssd.so.<ver>`, `libnvidia-ngx-dlssg.so.<ver>`
-  in `Linux_x86_64/{rel,dev}/`.
-- Windows: the matching `nvngx_dlss*.dll` files in `Windows_x86_64/{rel,dev}/`.
+  in `Linux_x86_64/{rel,dev}/` or `Linux_aarch64/{rel,dev}/`.
+- Windows: the matching `nvngx_dlss*.dll` files in `Windows_x86_64/{rel,dev}/`,
+  `Windows_aarch64/{rel,dev}/` or `Windows_arm64ec/{rel,dev}/`.
 
 These need to be reachable by the dynamic loader **before launching the
 example** — without this, NGX silently reports the affected feature as
@@ -222,12 +258,12 @@ unavailable even on supported hardware (this is the most common cause of
 options:
 
 ```sh
-# Linux (release snippet — pick `dev` for verbose snippet-side logging)
+# Linux (release snippet — pick `dev` for verbose snippet-side logging; `Linux_aarch64` on aarch64)
 export LD_LIBRARY_PATH="$PWD/crates/nvngx-sys/DLSS/lib/Linux_x86_64/rel:$LD_LIBRARY_PATH"
 ```
 
 ```powershell
-# Windows
+# Windows (`Windows_aarch64` or `Windows_arm64ec` on those targets)
 $env:Path = "$pwd\crates\nvngx-sys\DLSS\lib\Windows_x86_64\rel;$env:Path"
 ```
 
